@@ -77,12 +77,19 @@ function statusesOf(l) {
   const n = norm(l.name);
   if (/cadeau/.test(n)) return ["Idée", "Acheté", "Offert"];
   if (/musique|playlist|album|chanson|son/.test(n)) return ["À écouter", "En boucle", "Écouté"];
-  if (/livre|lecture|bd|roman/.test(n)) return ["À lire", "En cours", "Lu"];
-  if (l.source === "video" || /vid[ée]o|youtube|twitch|replay|stream/.test(n)) return ["À regarder", "En cours", "Vu"];
+  if (/livre|lecture|bd|roman/.test(n)) return ["À lire", "En cours", "Lu", "À relire"];
+  if (l.source === "video" || /vid[ée]o|youtube|twitch|replay|stream/.test(n)) return ["À regarder", "En cours", "Vu", "À revoir"];
   if (/resto|restaurant|bar|cafe|voyage|lieu|sortie/.test(n)) return ["À tester", "Prévu", "Fait"];
   if (/envie|wishlist|achat/.test(n)) return ["Envie", "Acheté"];
-  return ["À voir", "En cours", "Vu"];
+  return ["À voir", "En cours", "Vu", "À revoir"];
 }
+const isAgain = (s) => /^à re/i.test(s);
+const finalOf = (l) => statusesOf(l).filter((s) => !isAgain(s)).slice(-1)[0];
+const isFinished = (l, s) => {
+  s = s || statusesOf(l)[0];
+  return s === finalOf(l) || isAgain(s);
+};
+const REACT = { fav: "★", like: "♥", dislike: "👎" };
 const tags = () => S.data?.tags ?? [];
 const tagOf = (key) => tags().find((t) => t.key === key) ?? { key, label: key, icon: "📌", pop: 6 };
 
@@ -183,7 +190,7 @@ const addForm = (act, ph, k, extra = "") => `<form class="inline-add" data-act="
 // ---------- Aujourd'hui ----------
 function todoRow(t) {
   const late = t.day && t.day < today() && !t.done;
-  return `<li class="row ${t.done ? "done" : ""}">${tick(t.done, "todo", t.id)}<span class="grow" data-act="todo" data-id="${t.id}">${esc(t.text)}${late ? ` <small class="late">${esc(relDays(t.day))}</small>` : ""}</span><button class="x" data-act="deltodo" data-id="${t.id}" aria-label="Retirer">✕</button></li>`;
+  return `<li class="row ${t.done ? "done" : ""}">${tick(t.done, "todo", t.id)}<span class="grow" data-act="todotext" data-id="${t.id}">${esc(t.text)}${late ? ` <small class="late">${esc(relDays(t.day))}</small>` : ""}</span><button class="x" data-act="deltodo" data-id="${t.id}" aria-label="Retirer">✕</button></li>`;
 }
 function viewToday() {
   const t = today();
@@ -341,22 +348,27 @@ function stars(n) {
 function viewGallery(list, items) {
   const st = statusesOf(list);
   const f = N.gfilter[list.id] ?? "";
-  const shown = items.filter((i) => !f || (i.status || st[0]) === f).sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
+  const sorted = items.filter((i) => !f || (f === "@fav" ? i.reaction === "fav" : (i.status || st[0]) === f)).sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
+  const shown = sorted.filter((i) => i.reaction !== "dislike");
+  const disliked = sorted.filter((i) => i.reaction === "dislike");
+  const kept = items.filter((i) => i.reaction !== "dislike");
+  const favs = kept.filter((i) => i.reaction === "fav").length;
   const card = (i) => {
     const src = image(i.image);
     const s = i.status || st[0];
-    return `<button class="g-card ${s === st[st.length - 1] ? "done" : ""}" data-act="gitem" data-id="${i.id}">
-      <span class="g-img">${src ? `<img src="${src}" alt="" loading="lazy" />` : `<em>${esc(list.icon)}</em>`}</span>
+    return `<button class="g-card ${isFinished(list, s) ? "done" : ""}" data-act="gitem" data-id="${i.id}">
+      <span class="g-img">${src ? `<img src="${src}" alt="" loading="lazy" />` : `<em>${esc(list.icon)}</em>`}${i.reaction && i.reaction !== "dislike" ? `<span class="g-react ${i.reaction}">${REACT[i.reaction]}</span>` : ""}</span>
       <span class="g-txt"><b>${esc(i.text)}</b>${i.meta ? `<small>${esc(i.meta)}</small>` : ""}<span class="g-foot"><span class="tag">${esc(s)}</span>${stars(i.rating)}</span></span></button>`;
   };
   return {
     back: true,
     title: `${list.icon} ${list.name}`,
     body: `
-      <div class="filters"><button class="${!f ? "on" : ""}" data-act="gfilter" data-id="">Tout · ${items.length}</button>${st
-        .map((s) => `<button class="${f === s ? "on" : ""}" data-act="gfilter" data-id="${esc(s)}">${esc(s)} · ${items.filter((i) => (i.status || st[0]) === s).length}</button>`)
-        .join("")}</div>
-      <div class="gallery">${shown.map(card).join("") || `<p class="empty">Rien ici pour l’instant.</p>`}</div>`,
+      <div class="filters"><button class="${!f ? "on" : ""}" data-act="gfilter" data-id="">Tout · ${kept.length}</button>${st
+        .map((s) => `<button class="${f === s ? "on" : ""}" data-act="gfilter" data-id="${esc(s)}">${esc(s)} · ${kept.filter((i) => (i.status || st[0]) === s).length}</button>`)
+        .join("")}${favs ? `<button class="${f === "@fav" ? "on" : ""}" data-act="gfilter" data-id="@fav">★ Favoris · ${favs}</button>` : ""}</div>
+      <div class="gallery">${shown.map(card).join("") || `<p class="empty">Rien ici pour l’instant.</p>`}</div>
+      ${disliked.length ? `<details class="basket"><summary>👎 Pas aimés · ${disliked.length}</summary><div class="gallery">${disliked.map(card).join("")}</div></details>` : ""}`,
     foot: `<button class="fab" data-act="newgitem" aria-label="Ajouter">+</button>`,
   };
 }
@@ -514,6 +526,11 @@ $sheet.addEventListener("click", (e) => {
     closeSheet();
   }
 });
+// Avis : un seul à la fois (favori, j'aime ou pas aimé), et on peut tout décocher.
+$sheet.addEventListener("change", (e) => {
+  if (e.target.dataset.react === undefined || !e.target.checked) return;
+  for (const c of $sheet.querySelectorAll("[data-react]")) if (c !== e.target) c.checked = false;
+});
 $sheet.addEventListener("submit", (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target));
@@ -611,20 +628,22 @@ function galleryItemSheet(list, it) {
      ${fld("Titre", `<input name="text" value="${esc(it.text)}" required ${isNew ? "autofocus" : ""} />`)}
      ${fld("Détail (auteur·rice, artiste, année…)", `<input name="meta" value="${esc(it.meta ?? "")}" />`)}
      ${radios("status", st.map((s) => [s, esc(s)]), it.status || st[0])}
+     <div class="react">${[["fav", "★", "Favori"], ["like", "♥", "J’aime"], ["dislike", "👎", "Pas aimé"]].map(([k, ic, lb]) => `<label class="rx ${k}"><input type="checkbox" name="r-${k}" ${it.reaction === k ? "checked" : ""} data-react /><span class="rx-ic">${ic}</span><span class="rx-lb">${lb}</span></label>`).join("")}</div>
      ${fld("Note", radios("rating", [["0", "–"], ...[1, 2, 3, 4, 5].map((n) => [n, "★".repeat(n)])], it.rating ?? 0, "rating"))}
      ${fld("Commentaire", `<textarea name="note" rows="3">${esc(it.note ?? "")}</textarea>`)}
      ${link ? `<a class="btn wide" href="${esc(/^(https?:|tidal:)/i.test(link) ? link : "https://" + link)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien ↗</a>` : ""}`,
     {
       submit: (f) => {
-        const last = st[st.length - 1];
-        const wasDone = (it.status || st[0]) === last;
-        const isDone = f.status === last;
+        const wasDone = isFinished(list, it.status);
+        const isDone = isFinished(list, f.status);
+        const reaction = f["r-fav"] ? "fav" : f["r-like"] ? "like" : f["r-dislike"] ? "dislike" : undefined;
         put("listItems", {
           ...it,
           text: f.text.trim(),
           meta: f.meta.trim() || undefined,
           status: f.status,
           rating: Number(f.rating) || undefined,
+          reaction,
           note: f.note.trim() || undefined,
           doneAt: isDone ? (wasDone ? it.doneAt ?? today() : today()) : undefined,
         });
@@ -701,6 +720,15 @@ $app.addEventListener("click", (e) => {
     }
     case "deltodo":
       return remove("todos", id);
+    case "todotext": {
+      const x = find("todos", id);
+      if (x)
+        openSheet("Modifier la tâche", fld("Texte", `<input name="text" value="${esc(x.text)}" required autofocus />`), {
+          submit: (f) => patch("todos", id, { text: f.text.trim() }),
+          del: () => remove("todos", id),
+        });
+      return;
+    }
     case "mood": {
       const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
       const m = Number(id);

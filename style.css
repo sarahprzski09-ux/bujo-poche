@@ -262,3 +262,18 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
   .tiles, .gallery { grid-template-columns: repeat(3, 1fr); }
   .collage { columns: 3; }
 }
+
+/* Avis : favori, j'aime, pas aimé */
+.react { display: flex; gap: 18px; justify-content: center; padding: 4px 0; }
+.rx { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.rx input { position: absolute; opacity: 0; pointer-events: none; }
+.rx-ic { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; font-size: 23px; background: color-mix(in srgb, var(--ink) 6%, var(--surface)); box-shadow: 0 3px 0 color-mix(in srgb, var(--ink) 12%, var(--surface)); filter: grayscale(.7); transition: transform .15s; }
+.rx input:checked + .rx-ic { filter: none; transform: scale(1.08); }
+.rx.fav input:checked + .rx-ic { background: #ffd46b; box-shadow: 0 3px 0 #d6a531; color: #8a5a00; }
+.rx.like input:checked + .rx-ic { background: #ff9fb4; box-shadow: 0 3px 0 #db6f88; color: #a3123b; }
+.rx.dislike input:checked + .rx-ic { background: #c9cfe0; box-shadow: 0 3px 0 #9aa3bb; }
+.rx input:checked ~ .rx-lb { color: var(--ink); }
+.g-img { position: relative; }
+.g-react { position: absolute; top: 7px; right: 7px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; }
+.g-react.fav { background: #ffd46b; color: #8a5a00; }
+.g-react.like { background: #ff9fb4; color: #a3123b; }
