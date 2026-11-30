@@ -113,6 +113,7 @@ export function merge(a, b, base) {
     updatedAt: Math.max(a?.updatedAt ?? 0, b?.updatedAt ?? 0),
     theme: from?.theme,
     tags: from?.tags ?? [],
+    prefs: from?.prefs ?? {},
     images: from?.images ?? {},
     bundles: from?.bundles ?? {},
     colls,
@@ -126,7 +127,7 @@ export function fingerprint(s) {
   const colls = COLLS.map((k) => [...(s.colls?.[k] ?? [])].sort((x, y) => (x.id < y.id ? -1 : 1)).map((i) => [i.id, stampOf(i)]));
   const tomb = Object.keys(s.tombstones ?? {}).sort();
   const img = Object.entries(s.images ?? {}).sort();
-  return JSON.stringify([colls, tomb, img, Object.keys(s.bundles ?? {}).sort(), s.theme ?? null, s.tags ?? []]);
+  return JSON.stringify([colls, tomb, img, Object.keys(s.bundles ?? {}).sort(), s.theme ?? null, s.tags ?? [], s.prefs ?? {}]);
 }
 /** Empreinte d'une seule rubrique (contenu complet). */
 export const collPrint = (list) => JSON.stringify([...(list ?? [])].sort((x, y) => (x.id < y.id ? -1 : 1)));

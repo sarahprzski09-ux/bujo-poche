@@ -531,9 +531,21 @@ function soireePool() {
     const l = find("lists", i.listId);
     if (!l || l.kind !== "gallery" || !(l.source === "film" || l.source === "serie") || (SO.kind !== "tout" && l.source !== SO.kind) || i.reaction === "dislike") return false;
     const st = i.status || statusesOf(l)[0];
-    return st === statusesOf(l)[0] || st === "À revoir";
+    if (st !== statusesOf(l)[0] && st !== "À revoir") return false;
+    // Seulement sur mes plateformes (choisies dans Bujo sur l'ordinateur)
+    const pr = S.data?.prefs ?? {};
+    if (!pr.platformsOnly) return true;
+    const t = coll("screen").find((x) => x.id === i.bingers);
+    const av = [...(t?.where?.streaming ?? []), ...(t?.where?.free ?? [])];
+    return av.some((p) => (pr.platforms ?? []).some((m) => samePlatform(m, p)));
   });
 }
+const pkey = (p) => String(p).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\+/g, "plus").replace(/[^a-z0-9]/g, "").replace(/^amazon/, "");
+const samePlatform = (a, b) => {
+  const x = pkey(a);
+  const y = pkey(b);
+  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+};
 function soireeStart(ids) {
   const a = [...(ids ?? soireePool().map((i) => i.id))];
   for (let i = a.length - 1; i > 0; i--) {
@@ -585,7 +597,9 @@ function viewSoiree() {
         <button class="dc-btn yes" data-act="swipe" data-id="yes" aria-label="Peut-être">♥</button>
       </div>`;
   }
-  return { back: true, title: "Ce soir ?", script: "on regarde quoi", cls: "discover-main", body: kinds + body };
+  const pr = S.data?.prefs ?? {};
+  const pf = pr.platformsOnly ? `<p class="fine center">Sur vos plateformes : ${esc((pr.platforms ?? []).join(", ") || "aucune cochée")} (à changer dans Bujo sur l’ordinateur)</p>` : "";
+  return { back: true, title: "Ce soir ?", script: "on regarde quoi", cls: "discover-main", body: kinds + pf + body };
 }
 
 // ---------- Journal & ma journée ----------
