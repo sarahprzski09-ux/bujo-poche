@@ -546,20 +546,30 @@ const samePlatform = (a, b) => {
   const y = pkey(b);
   return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
 };
-function soireeStart(ids) {
-  const a = [...(ids ?? soireePool().map((i) => i.id))];
+const shuffled = (arr) => {
+  const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
-  Object.assign(SO, { pool: a, idx: 0, maybe: [], winner: null, started: true });
+  return a;
+};
+/** Une série de 7 titres pas encore montrés (les « peut-être » restent jusqu'au nouveau tour). */
+function soireeBatch(reset) {
+  if (reset) Object.assign(SO, { shown: [], maybe: [], round: 1 });
+  const all = soireePool().map((i) => i.id);
+  let rest = all.filter((id) => !(SO.shown ?? []).includes(id));
+  if (!rest.length) (rest = all), (SO.shown = []);
+  const pick = shuffled(rest).slice(0, 7);
+  Object.assign(SO, { pool: pick, idx: 0, winner: null, started: true, shown: [...(SO.shown ?? []), ...pick] });
 }
+const soireeStart = () => soireeBatch(true);
 function soireeChoose(yes) {
   const id = SO.pool[SO.idx];
   if (!id) return;
   if (yes) SO.maybe.push(id);
   SO.idx++;
-  if (SO.idx >= SO.pool.length && SO.maybe.length === 1) SO.winner = SO.maybe[0];
+  if (SO.round > 1 && SO.idx >= SO.pool.length && SO.maybe.length === 1) SO.winner = SO.maybe[0];
   render();
 }
 function viewSoiree() {
@@ -578,10 +588,12 @@ function viewSoiree() {
   } else if (!SO.pool.length) {
     body = `<p class="empty">Rien à voir ou à revoir ici.<br /><small>Le bouton + d’une affiche déjà vue la met « à revoir ».</small></p>`;
   } else if (SO.idx >= SO.pool.length) {
+    const left = soireePool().filter((i) => !(SO.shown ?? []).includes(i.id)).length;
+    const more = SO.round === 1 && left ? `<button class="btn wide" data-act="soiree-more">+ 7 autres titres</button>` : "";
     body = SO.maybe.length
-      ? `<div class="so-end"><p>Il en reste <b>${SO.maybe.length}</b> 👀</p><div class="so-short">${SO.maybe.map((id) => `<span class="so-mini">${img(it(id)) ? `<img src="${img(it(id))}" alt="" />` : "🎬"}</span>`).join("")}</div>
-        <button class="btn wide" data-act="soiree-round">Nouveau tour (${SO.maybe.length})</button><button class="btn wide" data-act="soiree-draw">🎲 Tirer au sort</button></div>`
-      : `<div class="so-end"><p>Rien ne vous tente ce soir ? 😅</p><button class="btn wide" data-act="soiree-again">Recommencer</button><button class="btn wide" data-act="soiree-draw">🎲 Tirer au sort parmi tout</button></div>`;
+      ? `<div class="so-end"><p>${SO.maybe.length === 1 ? "Un seul « peut-être »" : `Il en reste <b>${SO.maybe.length}</b>`} 👀</p><div class="so-short">${SO.maybe.map((id) => `<span class="so-mini">${img(it(id)) ? `<img src="${img(it(id))}" alt="" />` : "🎬"}</span>`).join("")}</div>
+        ${SO.maybe.length > 1 ? `<button class="btn wide" data-act="soiree-round">Nouveau tour (${SO.maybe.length})</button>` : `<button class="btn wide" data-act="soiree-pick">🎉 C’est celui-là</button>`}<button class="btn wide" data-act="soiree-draw">🎲 Tirer au sort</button>${more}</div>`
+      : `<div class="so-end"><p>Rien ne vous tente dans cette série ? 😅</p><button class="btn wide" data-act="soiree-more">7 autres titres</button><button class="btn wide" data-act="soiree-draw">🎲 Tirer au sort parmi tout</button></div>`;
   } else {
     const c = it(SO.pool[SO.idx]);
     const n = SO.pool[SO.idx + 1] && it(SO.pool[SO.idx + 1]);
@@ -589,7 +601,7 @@ function viewSoiree() {
         ${n ? `<div class="dc-card under">${img(n) ? `<img src="${img(n)}" alt="" />` : ""}</div>` : ""}
         <article class="dc-card top" id="dc-top">
           <div class="dc-img">${img(c) ? `<img src="${img(c)}" alt="" draggable="false" />` : `<em>🎬</em>`}<span class="dc-stamp yes">PEUT-ÊTRE</span><span class="dc-stamp no">PAS CE SOIR</span></div>
-          <div class="dc-body"><span class="dc-reason">Tour ${SO.round} · ${SO.idx + 1} / ${SO.pool.length}</span><h3>${esc(c.text)}</h3><p class="muted">${esc(meta(c))}</p></div>
+          <div class="dc-body"><span class="dc-reason">${SO.round === 1 ? "Série de 7" : `Tour ${SO.round}`} · ${SO.idx + 1} / ${SO.pool.length}</span><h3>${esc(c.text)}</h3><p class="muted">${esc(meta(c))}</p></div>
         </article>
       </div>
       <div class="dc-actions">
@@ -1065,7 +1077,13 @@ $app.addEventListener("click", (e) => {
       return render();
     case "soiree-round":
       SO.round++;
-      soireeStart(SO.maybe);
+      Object.assign(SO, { pool: shuffled(SO.maybe), maybe: [], idx: 0, winner: null });
+      return render();
+    case "soiree-more":
+      soireeBatch(false);
+      return render();
+    case "soiree-pick":
+      SO.winner = SO.maybe[0];
       return render();
     case "soiree-draw":
       SO.winner = (SO.maybe.length ? SO.maybe : soireePool().map((i) => i.id))[Math.floor(Math.random() * (SO.maybe.length || soireePool().length))];
