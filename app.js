@@ -75,7 +75,7 @@ function eventsBetween(from, to) {
   for (const ev of coll("events")) for (const date of occurrences(ev, from, to)) if (!(ev.kind === "travail" && off.has(date))) out.push({ date, ev });
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.ev.start ?? "").localeCompare(b.ev.start ?? ""));
 }
-const evIcon = (ev) => (ev.kind === "anniversaire" ? "🎂" : ev.kind === "evenement" ? "✦" : "") + domainIcons(ev.domains);
+const evIcon = (ev) => (ev.kind === "anniversaire" ? "🎂" : ev.kind === "evenement" ? "✦" : ev.kind === "rappel" ? "🔔" : "") + domainIcons(ev.domains);
 /** Couleur et motif d'un rendez-vous (style CSS). */
 const evStyle = (ev) => `--c:${ev.color || pop(ev.pop)};--pat:${patternCss(ev.pattern).replace(/"/g, "&quot;")}`;
 
@@ -323,7 +323,7 @@ function viewAgenda() {
         <div class="grid">${cells.join("")}</div>
         ${N.month !== today().slice(0, 7) || N.aday !== today() ? `<button class="link" data-act="agenda-today">Revenir à aujourd’hui</button>` : ""}
       </section>
-      ${section(esc(fmtDay(N.aday)), `<ul class="rows">${sel.map((e) => evRow(e, false)).join("") || `<li class="empty">Rien ce jour-là</li>`}</ul>`, "c5")}
+      ${section(esc(fmtDay(N.aday)), `<ul class="rows">${sel.map((e) => evRow(e, false)).join("")}${coll("todos").filter((t) => t.day === N.aday).map(todoRow).join("")}${!sel.length && !coll("todos").some((t) => t.day === N.aday) ? `<li class="empty">Rien ce jour-là</li>` : ""}</ul>`, "c5")}
       ${section("État du jour", marksHtml, "c4")}
       ${section("Prochainement", `<ul class="rows">${soon.map((e) => evRow(e, true)).join("") || `<li class="empty">Rien dans les 30 jours</li>`}</ul>`, "c3")}`,
     foot: `<button class="fab" data-act="newevent" aria-label="Nouvel événement">+</button>`,
@@ -802,7 +802,7 @@ function eventSheet(ev) {
   openSheet(
     isNew ? "Nouvel événement" : "Événement",
     `${fld("Titre", `<input name="title" value="${esc(ev.title)}" required ${isNew ? "autofocus" : ""} />`)}
-     ${radios("kind", [["rdv", "Rendez-vous"], ["evenement", "Événement"], ["anniversaire", "Anniversaire 🎂"]], ev.kind ?? "rdv")}
+     ${radios("kind", [["rdv", "Rendez-vous"], ["evenement", "Événement"], ["anniversaire", "Anniversaire 🎂"], ["rappel", "Rappel 🔔"], ...(isNew ? [["tache", "Tâche ☐ (to-do)"]] : [])], ev.kind ?? "rdv")}
      <div class="two">${fld("Date", `<input type="date" name="date" value="${esc(ev.date)}" required />`)}${fld(
        "Répéter",
        `<select name="repeat">${[["none", "Non"], ["weekly", "Chaque semaine"], ["monthly", "Chaque mois"], ["yearly", "Chaque année"]].map(([v, l]) => `<option value="${v}" ${ev.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select>`,
@@ -815,6 +815,8 @@ function eventSheet(ev) {
     {
       submit: (f) => {
         const kind = f.kind || "rdv";
+        // Une tâche va directement dans la to-do, au jour choisi.
+        if (kind === "tache") return void put("todos", { id: uid(), text: f.title.trim(), done: false, day: f.date });
         put("events", {
           ...ev,
           title: f.title.trim(),
