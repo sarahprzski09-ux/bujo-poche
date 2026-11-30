@@ -1,7 +1,7 @@
 // Bujo dans ma poche — fonctionne sans réseau.
 // L'appli elle-même est gardée en cache ; les données (api.github.com) ne passent jamais par ce cache.
-const CACHE = "bujo-poche-v2";
-const SHELL = ["./", "index.html", "style.css", "app.js", "store.js", "core.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "dm-serif-display.woff2", "nahla-script.woff2"];
+const CACHE = "bujo-poche-v3";
+const SHELL = ["./", "index.html", "style.css", "app.js", "store.js", "core.js", "stickers.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "dm-serif-display.woff2", "nahla-script.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

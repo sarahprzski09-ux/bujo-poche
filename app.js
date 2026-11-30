@@ -1,6 +1,7 @@
 // Bujo dans ma poche — l'appli du téléphone.
 // Aujourd'hui · Agenda · Listes · Journal & ma journée · Projets & appart, synchronisés (chiffrés) avec Bujo sur l'ordinateur.
 import { unb64url } from "./core.js";
+import { stickerSvg } from "./stickers.js";
 import { S, bind, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
@@ -474,7 +475,13 @@ function viewProject(p) {
               .map((b, i) =>
                 b.type === "image"
                   ? `<figure style="--r:${b.rot ?? (i % 2 ? 2 : -2)}deg">${image(b.src) ? `<img src="${image(b.src)}" alt="" loading="lazy" />` : `<span class="ph"></span>`}</figure>`
-                  : `<figure class="note" style="--r:${b.rot ?? 0}deg;--c:${pop(b.pop ?? 3)}">${esc(b.text)}</figure>`,
+                  : b.type === "sticker"
+                    ? `<figure class="sticker" style="--r:${b.rot ?? 0}deg">${
+                        b.sticker?.startsWith("emoji:")
+                          ? `<span class="st-emoji">${esc(b.sticker.slice(6))}</span>`
+                          : (stickerSvg(b.sticker, b.color || "#ee7a5a", b.color2 || "#f3cf6e") ?? "").replace(/id="(\w+)"/g, `id="$1-${b.id}"`).replace(/url\(#(\w+)\)/g, `url(#$1-${b.id})`)
+                      }</figure>`
+                    : `<figure class="note sh-${esc(b.shape ?? "postit")}" style="--r:${b.rot ?? 0}deg;--c:${pop(b.pop ?? 3)};${b.font ? `font-family:'${esc(b.font)}',var(--serif);` : ""}">${esc(b.text)}</figure>`,
               )
               .join("")}</section>`
           : ""

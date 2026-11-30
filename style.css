@@ -277,3 +277,14 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .g-react { position: absolute; top: 7px; right: 7px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; }
 .g-react.fav { background: #ffd46b; color: #8a5a00; }
 .g-react.like { background: #ff9fb4; color: #a3123b; }
+
+/* Moodboard : stickers et formes de notes */
+.collage .sticker { background: none; box-shadow: none; padding: 4px; width: 62%; margin-left: auto; margin-right: auto; filter: drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 5px 5px rgba(0, 0, 0, .2)); }
+.collage .sticker svg { display: block; width: 100%; height: auto; }
+.collage .st-emoji { display: block; text-align: center; font-size: 64px; line-height: 1.1; }
+.collage .note.sh-rond { border-radius: 50%; aspect-ratio: 1; display: grid; place-items: center; text-align: center; }
+.collage .note.sh-bulle { border-radius: 22px; }
+.collage .note.sh-etiquette { clip-path: polygon(12% 0, 100% 0, 100% 100%, 12% 100%, 0 50%); padding-left: 18%; }
+.collage .note.sh-ruban { clip-path: polygon(0 0, 100% 0, 92% 50%, 100% 100%, 0 100%, 8% 50%); text-align: center; padding: 10px 12%; }
+.collage .note.sh-washi { background: color-mix(in srgb, var(--c) 60%, transparent); background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, .3) 0 5px, transparent 5px 11px); text-align: center; box-shadow: none; }
+.collage .note.sh-texte { background: none; box-shadow: none; font-size: 20px; }
