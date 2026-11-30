@@ -334,6 +334,7 @@ function viewAgenda() {
 function viewLists() {
   const lists = coll("lists");
   if (N.list === "@discover") return viewDiscover();
+  if (N.list === "@soiree") return viewSoiree();
   const list = lists.find((l) => l.id === N.list);
   if (!list) {
     const toSort = deckNew().length;
@@ -352,11 +353,12 @@ function viewLists() {
         return ls.length ? `<section class="group"><h2 style="--c:${pop(g.pop)}">${esc(g.name)}</h2><div class="tiles">${tiles(ls, g)}</div></section>` : "";
       })
       .join("");
+    const soireeTile = `<button class="discover-tile soiree-tile" data-act="openlist" data-id="@soiree"><span>🍿</span><b>Ce soir ?</b><small>choisir un film ou une série à voir ou revoir</small></button>`;
     const discoverTile = `<button class="discover-tile" data-act="openlist" data-id="@discover"><span>✨</span><b>Découvrir</b><small>${toSort ? `${toSort} suggestion${toSort > 1 ? "s" : ""} à trier` : "suggestions préparées par Bujo sur l’ordinateur"}</small></button>`;
     return {
       title: "Listes",
       script: "à cocher, à voir, à lire",
-      body: discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant. Créez-en dans Bujo (Listes), elles arriveront ici.</p>`,
+      body: soireeTile + discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant. Créez-en dans Bujo (Listes), elles arriveront ici.</p>`,
     };
   }
   const items = coll("listItems").filter((i) => i.listId === list.id);
@@ -397,7 +399,9 @@ function viewGallery(list, items) {
     const src = image(i.image);
     const s = i.status || st[0];
     return `<button class="g-card ${isFinished(list, s) ? "done" : ""}" data-act="gitem" data-id="${i.id}">
-      <span class="g-img">${src ? `<img src="${src}" alt="" loading="lazy" />` : `<em>${esc(list.icon)}</em>`}${i.reaction && i.reaction !== "dislike" ? `<span class="g-react ${i.reaction}">${REACT[i.reaction]}</span>` : ""}</span>
+      <span class="g-img">${src ? `<img src="${src}" alt="" loading="lazy" />` : `<em>${esc(list.icon)}</em>`}${i.reaction && i.reaction !== "dislike" ? `<span class="g-react ${i.reaction}">${REACT[i.reaction]}</span>` : ""}${
+        list.source === "film" || list.source === "serie" ? `<span class="g-plus ${s === "À revoir" ? "again" : isFinished(list, s) ? "seen" : ""}" data-act="gplus" data-id="${i.id}" role="button" aria-label="${s === "À revoir" ? "Remettre en Vu" : isFinished(list, s) ? "À revoir" : "Marquer vu"}">${s === "À revoir" ? "↺" : isFinished(list, s) ? "✓" : "+"}</span>` : ""
+      }</span>
       <span class="g-txt"><b>${esc(i.text)}</b>${i.meta ? `<small>${esc(i.meta)}</small>` : ""}<span class="g-foot"><span class="tag">${esc(s)}</span>${stars(i.rating)}</span></span></button>`;
   };
   return {
@@ -501,7 +505,7 @@ const endSwipe = () => {
   swipe = null;
   if (Math.abs(dx) > 100) {
     const dir = dx > 0 ? "yes" : "no";
-    flyAway(dir, () => decideCard(dir));
+    flyAway(dir, () => (N.list === "@soiree" ? soireeChoose(dir === "yes") : decideCard(dir)));
   } else {
     el.style.transition = "transform .2s";
     el.style.transform = "";
@@ -518,6 +522,70 @@ function seenSheet() {
     `${SEEN[card.source]} — et alors ?`,
     `<div class="react big">${[["fav", "★", "Favori"], ["like", "♥", "J’aime"], ["dislike", "👎", "Pas aimé"], ["", "–", "Sans avis"]].map(([k, ic, lb]) => `<button type="button" class="rx ${k}" data-act2="seen" data-id="${k}"><span class="rx-ic">${ic}</span><span class="rx-lb">${lb}</span></button>`).join("")}</div>`,
   );
+}
+
+// ---------- 🍿 Ce soir ? (choisir un programme, façon Tinder) ----------
+const SO = { kind: "film", pool: [], idx: 0, maybe: [], round: 1, winner: null, started: false };
+function soireePool() {
+  return coll("listItems").filter((i) => {
+    const l = find("lists", i.listId);
+    if (!l || l.kind !== "gallery" || !(l.source === "film" || l.source === "serie") || (SO.kind !== "tout" && l.source !== SO.kind) || i.reaction === "dislike") return false;
+    const st = i.status || statusesOf(l)[0];
+    return st === statusesOf(l)[0] || st === "À revoir";
+  });
+}
+function soireeStart(ids) {
+  const a = [...(ids ?? soireePool().map((i) => i.id))];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  Object.assign(SO, { pool: a, idx: 0, maybe: [], winner: null, started: true });
+}
+function soireeChoose(yes) {
+  const id = SO.pool[SO.idx];
+  if (!id) return;
+  if (yes) SO.maybe.push(id);
+  SO.idx++;
+  if (SO.idx >= SO.pool.length && SO.maybe.length === 1) SO.winner = SO.maybe[0];
+  render();
+}
+function viewSoiree() {
+  if (!SO.started) soireeStart();
+  const kinds = `<div class="filters">${[["film", "🎬 Films"], ["serie", "📺 Séries"], ["tout", "Les deux"]].map(([k, l]) => `<button class="${SO.kind === k ? "on" : ""}" data-act="soiree-kind" data-id="${k}">${l}</button>`).join("")}</div>`;
+  const it = (id) => find("listItems", id);
+  const img = (i) => image(i?.image);
+  const meta = (i) => [i.meta, i.status === "À revoir" ? "à revoir" : ""].filter(Boolean).join(" · ");
+  let body;
+  if (SO.winner && it(SO.winner)) {
+    const w = it(SO.winner);
+    const t = coll("screen").find((x) => x.id === w.bingers);
+    const where = t?.where?.streaming?.length ? `<p>▶ ${esc(t.where.streaming.join(", "))}</p>` : "";
+    body = `<div class="so-win">${img(w) ? `<img src="${img(w)}" alt="" />` : `<em>🍿</em>`}<span class="dc-reason">Ce soir 🎉</span><h3>${esc(w.text)}</h3><p class="muted">${esc(meta(w))}</p>${where}
+      <button class="btn wide" data-act="back">🍿 C’est parti</button><button class="btn wide" data-act="soiree-seen">✓ Marquer vu ce soir</button><button class="link" data-act="soiree-again">Recommencer</button></div>`;
+  } else if (!SO.pool.length) {
+    body = `<p class="empty">Rien à voir ou à revoir ici.<br /><small>Le bouton + d’une affiche déjà vue la met « à revoir ».</small></p>`;
+  } else if (SO.idx >= SO.pool.length) {
+    body = SO.maybe.length
+      ? `<div class="so-end"><p>Il en reste <b>${SO.maybe.length}</b> 👀</p><div class="so-short">${SO.maybe.map((id) => `<span class="so-mini">${img(it(id)) ? `<img src="${img(it(id))}" alt="" />` : "🎬"}</span>`).join("")}</div>
+        <button class="btn wide" data-act="soiree-round">Nouveau tour (${SO.maybe.length})</button><button class="btn wide" data-act="soiree-draw">🎲 Tirer au sort</button></div>`
+      : `<div class="so-end"><p>Rien ne vous tente ce soir ? 😅</p><button class="btn wide" data-act="soiree-again">Recommencer</button><button class="btn wide" data-act="soiree-draw">🎲 Tirer au sort parmi tout</button></div>`;
+  } else {
+    const c = it(SO.pool[SO.idx]);
+    const n = SO.pool[SO.idx + 1] && it(SO.pool[SO.idx + 1]);
+    body = `<div class="dc-stage">
+        ${n ? `<div class="dc-card under">${img(n) ? `<img src="${img(n)}" alt="" />` : ""}</div>` : ""}
+        <article class="dc-card top" id="dc-top">
+          <div class="dc-img">${img(c) ? `<img src="${img(c)}" alt="" draggable="false" />` : `<em>🎬</em>`}<span class="dc-stamp yes">PEUT-ÊTRE</span><span class="dc-stamp no">PAS CE SOIR</span></div>
+          <div class="dc-body"><span class="dc-reason">Tour ${SO.round} · ${SO.idx + 1} / ${SO.pool.length}</span><h3>${esc(c.text)}</h3><p class="muted">${esc(meta(c))}</p></div>
+        </article>
+      </div>
+      <div class="dc-actions">
+        <button class="dc-btn no" data-act="swipe" data-id="no" aria-label="Pas ce soir">✕</button>
+        <button class="dc-btn yes" data-act="swipe" data-id="yes" aria-label="Peut-être">♥</button>
+      </div>`;
+  }
+  return { back: true, title: "Ce soir ?", script: "on regarde quoi", cls: "discover-main", body: kinds + body };
 }
 
 // ---------- Journal & ma journée ----------
@@ -961,9 +1029,39 @@ $app.addEventListener("click", (e) => {
       return eventSheet();
     // Listes
     case "openlist":
+      if (id === "@soiree") (SO.started = false), (SO.round = 1);
       return go({ list: id, editing: false });
+    case "gplus": {
+      const it = find("listItems", id);
+      const l = it && find("lists", it.listId);
+      if (!it || !l) return;
+      vibrate();
+      const st = it.status || statusesOf(l)[0];
+      return patch("listItems", id, st === "À revoir" ? { status: finalOf(l) } : isFinished(l, st) ? { status: "À revoir" } : { status: finalOf(l), doneAt: today() });
+    }
+    case "soiree-kind":
+      SO.kind = id;
+      soireeStart();
+      return render();
+    case "soiree-again":
+      SO.round = 1;
+      soireeStart();
+      return render();
+    case "soiree-round":
+      SO.round++;
+      soireeStart(SO.maybe);
+      return render();
+    case "soiree-draw":
+      SO.winner = (SO.maybe.length ? SO.maybe : soireePool().map((i) => i.id))[Math.floor(Math.random() * (SO.maybe.length || soireePool().length))];
+      return render();
+    case "soiree-seen": {
+      const w = find("listItems", SO.winner);
+      const l = w && find("lists", w.listId);
+      if (w && l) patch("listItems", w.id, { status: finalOf(l), doneAt: today() });
+      return go({ list: null });
+    }
     case "swipe":
-      return flyAway(id, () => decideCard(id));
+      return flyAway(id, () => (N.list === "@soiree" ? soireeChoose(id === "yes") : decideCard(id)));
     case "seen":
       return seenSheet();
     case "edit":

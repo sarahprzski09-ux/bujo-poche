@@ -352,3 +352,18 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 /* Mes séries (Bingers) */
 .row.un .un-img { width: 38px; height: 56px; flex: none; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: color-mix(in srgb, var(--pop5) 30%, var(--surface)); }
 .row.un .un-img img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Bouton + des affiches, Ce soir ? */
+.g-img .g-react { left: 7px; right: auto; }
+.g-plus { position: absolute; top: 7px; right: 7px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 19px; font-weight: 800; background: rgba(40, 25, 30, .55); }
+.g-plus.seen { background: #6a9659; }
+.g-plus.again { background: #7a6bd1; font-size: 17px; }
+.soiree-tile { background: linear-gradient(120deg, color-mix(in srgb, var(--pop3) 60%, var(--surface)), color-mix(in srgb, var(--pop1) 40%, var(--surface))); }
+.so-win, .so-end { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.so-win img { width: 62%; border-radius: 18px; box-shadow: 0 16px 34px -18px rgba(0, 0, 0, .6); transform: rotate(-2deg); }
+.so-win em { font-style: normal; font-size: 70px; }
+.so-win h3 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 28px; }
+.so-win p, .so-end p { margin: 0; }
+.so-short { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.so-mini { width: 50px; height: 74px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: color-mix(in srgb, var(--pop3) 30%, var(--surface)); }
+.so-mini img { width: 100%; height: 100%; object-fit: cover; }
