@@ -84,7 +84,7 @@ function statusesOf(l) {
   const n = norm(l.name);
   if (/cadeau/.test(n)) return ["Idée", "Acheté", "Offert"];
   if (/musique|playlist|album|chanson|son/.test(n)) return ["À écouter", "En boucle", "Écouté"];
-  if (/livre|lecture|bd|roman/.test(n)) return ["À lire", "En cours", "Lu", "À relire"];
+  if (/livre|lecture|bd|roman/.test(n)) return ["À lire", "En cours", "Abandonné", "Lu", "À relire"];
   if (l.source === "video" || /vid[ée]o|youtube|twitch|replay|stream/.test(n)) return ["À regarder", "En cours", "Vu", "À revoir"];
   if (/resto|restaurant|bar|cafe|voyage|lieu|sortie/.test(n)) return ["À tester", "Prévu", "Fait"];
   if (/envie|wishlist|achat/.test(n)) return ["Envie", "Acheté"];
