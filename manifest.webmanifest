@@ -1,14 +1,14 @@
 {
-  "name": "Bujo · mes listes",
+  "name": "Bujo",
   "short_name": "Bujo",
-  "description": "Mes listes Bujo (courses…) sur le téléphone, chiffrées.",
+  "description": "Bujo dans ma poche : agenda, listes, journal, projets. Chiffré.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f8eedf",
-  "theme_color": "#e2482f",
+  "theme_color": "#f8eedf",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
