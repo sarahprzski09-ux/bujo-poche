@@ -510,7 +510,14 @@ function viewJournal() {
           entries
             .map(
               (j) =>
-                `<button class="entry" data-act="entry" data-id="${j.id}"><span class="e-head"><b>${esc(fmtDay(j.date))}</b>${j.mood ? `<span class="e-mood">${MOODS[j.mood - 1]}</span>` : ""}</span>${j.text ? `<span class="e-text">${esc(j.text)}</span>` : ""}</button>`,
+                `<button class="entry paper-${esc(j.paper ?? "lignes")}" data-act="entry" data-id="${j.id}" style="${j.font ? `font-family:'${esc(j.font)}',var(--serif);` : ""}${j.align ? `text-align:${esc(j.align)};` : ""}${j.ink ? `color:${esc(j.ink)};` : ""}"><span class="e-head"><b>${esc(fmtDay(j.date))}</b>${j.mood ? `<span class="e-mood">${MOODS[j.mood - 1]}</span>` : ""}</span>${j.text ? `<span class="e-text">${esc(j.text.replace(/\*\*|==|^#\s+/gm, "").replace(/(^|\s)\*(\S[^*]*)\*/g, "$1$2"))}</span>` : ""}${(j.stickers ?? [])
+                  .map(
+                    (st) =>
+                      `<span class="e-st" style="left:${Number(st.x) || 0}%;top:${Number(st.y) || 0}%;width:${Math.round((Number(st.w) || 60) * 0.6)}px;transform:rotate(${Number(st.rot) || 0}deg)">${
+                        st.sticker?.startsWith("emoji:") ? `<span class="e-emoji">${esc(st.sticker.slice(6))}</span>` : (stickerSvg(st.sticker, st.color || "#ee7a5a", st.color2 || "#f3cf6e") ?? "").replace(/id="(\w+)"/g, `id="$1-${st.id}"`).replace(/url\(#(\w+)\)/g, `url(#$1-${st.id})`)
+                      }</span>`,
+                  )
+                  .join("")}</button>`,
             )
             .join("") || `<p class="empty">Aucune page pour l’instant.</p>`
         }</div>`,

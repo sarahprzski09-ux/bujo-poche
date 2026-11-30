@@ -337,3 +337,14 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .nowork { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
 .nowork input { width: 20px; height: 20px; accent-color: var(--accent); }
 .day em { font-style: normal; font-size: 9px; line-height: 1; letter-spacing: -1px; }
+
+/* Journal : papier, police et stickers des pages */
+.entry { position: relative; overflow: hidden; color: #3b2430; }
+.entry.paper-carreaux { background: #fffdf8 linear-gradient(rgba(110, 130, 180, .18) 1px, transparent 1px) 0 0 / 18px 18px, #fffdf8 linear-gradient(90deg, rgba(110, 130, 180, .18) 1px, transparent 1px) 0 0 / 18px 18px; }
+.entry.paper-points { background: #fffdf8 radial-gradient(rgba(90, 80, 100, .3) 1.1px, transparent 1.3px) 0 0 / 18px 18px; }
+.entry.paper-uni { background: #fffdf8; }
+.entry.paper-kraft { background: #e5cfa8; }
+.entry.paper-rose { background: #fde8ea repeating-linear-gradient(transparent 0 27px, rgba(220, 120, 140, .25) 27px 28px); }
+.e-st { position: absolute; pointer-events: none; filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff); }
+.e-st svg { display: block; width: 100%; height: auto; }
+.e-emoji { font-size: 30px; line-height: 1; }
