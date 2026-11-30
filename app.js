@@ -88,7 +88,7 @@ function statusesOf(l) {
   if (l.source === "video" || /vid[ée]o|youtube|twitch|replay|stream/.test(n)) return ["À regarder", "En cours", "Vu", "À revoir"];
   if (/resto|restaurant|bar|cafe|voyage|lieu|sortie/.test(n)) return ["À tester", "Prévu", "Fait"];
   if (/envie|wishlist|achat/.test(n)) return ["Envie", "Acheté"];
-  return ["À voir", "En cours", "Vu", "À revoir"];
+  return ["À voir", "En cours", "Abandonné", "Vu", "À revoir"];
 }
 const isAgain = (s) => /^à re/i.test(s);
 const finalOf = (l) => statusesOf(l).filter((s) => !isAgain(s)).slice(-1)[0];
@@ -227,6 +227,7 @@ function viewToday() {
          ${tomorrow.length ? `<p class="soon">Demain : ${tomorrow.map(({ ev }) => `${ev.start ? esc(ev.start) + " " : ""}${esc(ev.title)}`).join(" · ")}</p>` : ""}`,
         "c5",
       )}
+      ${upNextHtml()}
       ${section(
         "Humeur du jour",
         `<div class="moods">${MOODS.map((m, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}">${m}</button>`).join("")}</div>
@@ -257,6 +258,28 @@ function viewToday() {
           : ""
       }`,
   };
+}
+
+// ---------- Séries à suivre (Bingers, via l'ordinateur) ----------
+const epCode = (e) => (e ? `S${e.season} · É${e.number}` : "");
+function upNextHtml() {
+  const t0 = today();
+  const list = coll("screen")
+    .filter((t) => t.kind === "show" && t.next && (!t.next.aired_at || t.next.aired_at.slice(0, 10) <= t0) && !["stopped", "watch_later", "completed"].includes(t.status))
+    .sort((a, b) => (b.lastWatchedAt ?? "").localeCompare(a.lastWatchedAt ?? ""))
+    .slice(0, 5);
+  if (!list.length) return "";
+  const waiting = coll("screenActions").length;
+  return section(
+    `▶ Mes séries${waiting ? ` <small>${waiting} en attente d’envoi</small>` : ""}`,
+    `<ul class="rows">${list
+      .map((t) => {
+        const img = image(t.poster);
+        return `<li class="row un"><span class="un-img">${img ? `<img src="${img}" alt="" />` : "📺"}</span><span class="grow"><b>${esc(t.title)}</b><small class="muted block">${esc(epCode(t.next))}${t.next.title ? ` · ${esc(t.next.title)}` : ""}</small></span><button class="pill" data-act="epseen" data-id="${t.id}">✓ Vu</button></li>`;
+      })
+      .join("")}</ul>`,
+    "c5",
+  );
 }
 
 // ---------- Agenda ----------
@@ -434,6 +457,7 @@ function decideCard(choice, reaction) {
       text: card.title,
       meta: card.meta,
       ref: card.ref,
+      bingers: card.bingers,
       link: card.link,
       note: card.note?.slice(0, 600),
       image: card.image,
@@ -893,6 +917,13 @@ $app.addEventListener("click", (e) => {
     }
     case "journal-today":
       return entrySheet(coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0]);
+    case "epseen": {
+      const t = find("screen", id);
+      if (!t?.next) return;
+      vibrate();
+      put("screenActions", { id: uid(), action: "watch", title: t.id, season: t.next.season, episode: t.next.number });
+      return patch("screen", id, { furthest: { season: t.next.season, number: t.next.number }, next: null, lastWatchedAt: new Date().toISOString() });
+    }
     case "maintdone":
       vibrate();
       return patch("maintenance", id, { last: t });
