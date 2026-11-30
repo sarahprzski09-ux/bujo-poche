@@ -2,7 +2,7 @@
 // Aujourd'hui · Agenda · Listes · Journal & ma journée · Projets & appart, synchronisés (chiffrés) avec Bujo sur l'ordinateur.
 import { unb64url } from "./core.js";
 import { stickerSvg } from "./stickers.js";
-import { DOMAINS, domainIcons, EXTRA_COLORS, PATTERNS, patternCss } from "./agenda-style.js";
+import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, workOff } from "./agenda-style.js";
 import { S, bind, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
@@ -67,9 +67,12 @@ function occurrences(ev, from, to) {
   return out;
 }
 /** Événements entre deux dates : { date, ev }, triés. */
+const markOf = (date) => coll("dayMarks").find((m) => m.date === date);
+/** Événements entre deux dates (les plages de travail disparaissent les jours sans travail). */
 function eventsBetween(from, to) {
   const out = [];
-  for (const ev of coll("events")) for (const date of occurrences(ev, from, to)) out.push({ date, ev });
+  const off = new Set(coll("dayMarks").filter(workOff).map((m) => m.date));
+  for (const ev of coll("events")) for (const date of occurrences(ev, from, to)) if (!(ev.kind === "travail" && off.has(date))) out.push({ date, ev });
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.ev.start ?? "").localeCompare(b.ev.start ?? ""));
 }
 const evIcon = (ev) => (ev.kind === "anniversaire" ? "🎂" : ev.kind === "evenement" ? "✦" : "") + domainIcons(ev.domains);
@@ -271,14 +274,20 @@ function viewAgenda() {
   for (let d = start; d <= end; d = addDays(d, 1)) {
     const list = byDay.get(d) ?? [];
     cells.push(
-      `<button class="day ${d.slice(0, 7) !== N.month ? "out" : ""} ${d === today() ? "today" : ""} ${d === N.aday ? "sel" : ""}" data-act="aday" data-id="${d}"><b>${Number(d.slice(8))}</b><i>${list
+      `<button class="day ${d.slice(0, 7) !== N.month ? "out" : ""} ${d === today() ? "today" : ""} ${d === N.aday ? "sel" : ""}" data-act="aday" data-id="${d}"><b>${Number(d.slice(8))}</b>${markOf(d) ? `<em>${markIcons(markOf(d).marks)}</em>` : ""}<i>${list
         .slice(0, 3)
         .map(({ ev }) => `<u style="background:${ev.color || pop(ev.pop)}"></u>`)
         .join("")}</i></button>`,
     );
   }
   const sel = eventsBetween(N.aday, N.aday);
-  const soon = eventsBetween(today(), addDays(today(), 30)).slice(0, 20);
+  const soon = eventsBetween(today(), addDays(today(), 30))
+    .filter((e) => e.ev.kind !== "travail")
+    .slice(0, 20);
+  const mk = markOf(N.aday);
+  const cur = mk?.marks ?? [];
+  const marksHtml = `<div class="marks">${DAY_MARKS.map((m) => `<button class="${cur.includes(m.k) ? "on" : ""}" data-act="mark" data-id="${m.k}">${m.icon} ${esc(m.label)}</button>`).join("")}</div>
+    ${cur.includes("vacances") ? `<p class="fine">🌴 Vacances : le travail disparaît de ce jour.</p>` : cur.includes("malade") ? `<label class="nowork"><input type="checkbox" data-act="nowork" ${mk?.noWork ? "checked" : ""} /> Pas de travail ce jour-là</label>` : ""}`;
   const evRow = ({ ev, date }, withDate) =>
     `<li class="row ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><span class="time">${withDate ? esc(fmtShort(date)) : ev.start ? esc(ev.start) + (ev.end ? `<br><small>${esc(ev.end)}</small>` : "") : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}${withDate && ev.start ? ` <small class="muted">${esc(ev.start)}</small>` : ""}${ev.note && !withDate ? `<small class="muted block">${esc(ev.note)}</small>` : ""}</span></li>`;
   return {
@@ -292,6 +301,7 @@ function viewAgenda() {
         ${N.month !== today().slice(0, 7) || N.aday !== today() ? `<button class="link" data-act="agenda-today">Revenir à aujourd’hui</button>` : ""}
       </section>
       ${section(esc(fmtDay(N.aday)), `<ul class="rows">${sel.map((e) => evRow(e, false)).join("") || `<li class="empty">Rien ce jour-là</li>`}</ul>`, "c5")}
+      ${section("État du jour", marksHtml, "c4")}
       ${section("Prochainement", `<ul class="rows">${soon.map((e) => evRow(e, true)).join("") || `<li class="empty">Rien dans les 30 jours</li>`}</ul>`, "c3")}`,
     foot: `<button class="fab" data-act="newevent" aria-label="Nouvel événement">+</button>`,
   };
@@ -645,10 +655,16 @@ $sheet.addEventListener("click", (e) => {
     closeSheet();
   }
 });
-// Avis : un seul à la fois (favori, j'aime ou pas aimé), et on peut tout décocher.
+// Avis : favori allume aussi « j'aime » ; décocher « j'aime » retire le favori ; « pas aimé » est seul.
 $sheet.addEventListener("change", (e) => {
-  if (e.target.dataset.react === undefined || !e.target.checked) return;
-  for (const c of $sheet.querySelectorAll("[data-react]")) if (c !== e.target) c.checked = false;
+  if (e.target.dataset.react === undefined) return;
+  const box = (k) => $sheet.querySelector(`[name="r-${k}"]`);
+  const k = e.target.name.slice(2);
+  if (e.target.checked) {
+    if (k === "fav") box("like").checked = true;
+    if (k === "dislike") box("fav").checked = box("like").checked = false;
+    else box("dislike").checked = false;
+  } else if (k === "like") box("fav").checked = false;
 });
 $sheet.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -753,7 +769,7 @@ function galleryItemSheet(list, it) {
      ${fld("Titre", `<input name="text" value="${esc(it.text)}" required ${isNew ? "autofocus" : ""} />`)}
      ${fld("Détail (auteur·rice, artiste, année…)", `<input name="meta" value="${esc(it.meta ?? "")}" />`)}
      ${radios("status", st.map((s) => [s, esc(s)]), it.status || st[0])}
-     <div class="react">${[["fav", "★", "Favori"], ["like", "♥", "J’aime"], ["dislike", "👎", "Pas aimé"]].map(([k, ic, lb]) => `<label class="rx ${k}"><input type="checkbox" name="r-${k}" ${it.reaction === k ? "checked" : ""} data-react /><span class="rx-ic">${ic}</span><span class="rx-lb">${lb}</span></label>`).join("")}</div>
+     <div class="react">${[["fav", "★", "Favori"], ["like", "♥", "J’aime"], ["dislike", "👎", "Pas aimé"]].map(([k, ic, lb]) => `<label class="rx ${k}"><input type="checkbox" name="r-${k}" ${it.reaction === k || (k === "like" && it.reaction === "fav") ? "checked" : ""} data-react /><span class="rx-ic">${ic}</span><span class="rx-lb">${lb}</span></label>`).join("")}</div>
      ${fld("Note", radios("rating", [["0", "–"], ...[1, 2, 3, 4, 5].map((n) => [n, "★".repeat(n)])], it.rating ?? 0, "rating"))}
      ${fld("Commentaire", `<textarea name="note" rows="3">${esc(it.note ?? "")}</textarea>`)}
      ${link ? `<a class="btn wide" href="${esc(/^(https?:|tidal:)/i.test(link) ? link : "https://" + link)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien ↗</a>` : ""}`,
@@ -888,6 +904,19 @@ $app.addEventListener("click", (e) => {
       return go({ month: t.slice(0, 7), aday: t });
     case "event":
       return eventSheet(find("events", id));
+    case "mark": {
+      const m = markOf(N.aday);
+      const cur = m?.marks ?? [];
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      vibrate();
+      if (!next.length) return m && remove("dayMarks", m.id);
+      return put("dayMarks", { ...(m ?? { id: dayMarkId(N.aday), date: N.aday }), marks: next, noWork: next.includes("malade") ? m?.noWork : undefined });
+    }
+    case "nowork": {
+      const m = markOf(N.aday);
+      if (m) patch("dayMarks", m.id, { noWork: el.checked });
+      return;
+    }
     case "newevent":
       return eventSheet();
     // Listes

@@ -2,6 +2,7 @@
 // Partagé par l'application (ordinateur) et l'appli du téléphone.
 
 export const DOMAINS = [
+  { k: "ortho", label: "Ortho", icon: "🗣️" },
   { k: "sante", label: "Santé", icon: "🩺" },
   { k: "maison", label: "Maison", icon: "🏡" },
   { k: "papiers", label: "Papiers", icon: "🗂️" },
@@ -34,3 +35,22 @@ export const PATTERNS = [
   { k: "coeurs", label: "Cœurs", css: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M7 12S2 8.8 2 5.6A2.6 2.6 0 0 1 7 4.4a2.6 2.6 0 0 1 5 1.2C12 8.8 7 12 7 12z' fill='rgba(255,255,255,.55)'/%3E%3C/svg%3E") 0 0 / 14px 14px` },
 ];
 export const patternCss = (k) => PATTERNS.find((p) => p.k === (k ?? ""))?.css ?? "none";
+
+/** États du jour (petit bouton ⌄ sous chaque jour) : pour se souvenir et faire des statistiques plus tard. */
+export const DAY_MARKS = [
+  { k: "vacances", label: "Vacances", icon: "🌴", off: true }, // le travail disparaît
+  { k: "malade", label: "Malade", icon: "🤒", askOff: true }, // propose de retirer le travail
+  { k: "regles", label: "Règles", icon: "🩸" },
+  { k: "productif", label: "Pic de productivité", icon: "⚡" },
+  { k: "fatigue", label: "Fatigue", icon: "😴" },
+  { k: "migraine", label: "Migraine", icon: "🤕" },
+  { k: "douleur", label: "Douleurs", icon: "🩹" },
+  { k: "stress", label: "Stress", icon: "🌀" },
+  { k: "sommeil", label: "Mauvaise nuit", icon: "🌙" },
+  { k: "sociale", label: "Journée sociale", icon: "🫶" },
+  { k: "cocon", label: "Journée cocon", icon: "🧸" },
+];
+export const markIcons = (ks) => (ks ?? []).map((k) => DAY_MARKS.find((m) => m.k === k)?.icon ?? "").join("");
+/** Pas de travail ce jour-là : vacances, ou « malade » avec la case cochée. */
+export const workOff = (m) => !!m && ((m.marks ?? []).includes("vacances") || (!!m.noWork && (m.marks ?? []).includes("malade")));
+export const dayMarkId = (date) => `dm-${date}`;

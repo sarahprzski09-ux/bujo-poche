@@ -329,3 +329,11 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .radios.pops { gap: 8px; }
 .radios.pops span { width: 34px; height: 34px; }
 .radios input[type=checkbox]:checked + span { background: var(--accent); color: var(--accent-text); }
+
+/* États du jour */
+.marks { display: flex; flex-wrap: wrap; gap: 6px; }
+.marks button { border: 0; border-radius: 999px; padding: 7px 12px; background: color-mix(in srgb, var(--ink) 6%, var(--surface)); font-size: 14px; font-weight: 600; }
+.marks button.on { background: var(--accent); color: var(--accent-text); }
+.nowork { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
+.nowork input { width: 20px; height: 20px; accent-color: var(--accent); }
+.day em { font-style: normal; font-size: 9px; line-height: 1; letter-spacing: -1px; }
