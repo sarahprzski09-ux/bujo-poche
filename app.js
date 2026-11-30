@@ -775,9 +775,11 @@ function galleryItemSheet(list, it) {
      ${link ? `<a class="btn wide" href="${esc(/^(https?:|tidal:)/i.test(link) ? link : "https://" + link)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien ↗</a>` : ""}`,
     {
       submit: (f) => {
+        const reaction = f["r-fav"] ? "fav" : f["r-like"] ? "like" : f["r-dislike"] ? "dislike" : undefined;
+        // Films et séries : noter ou donner un avis = vu (sauf si déjà vu ou à revoir).
+        if ((list.source === "film" || list.source === "serie") && (reaction || Number(f.rating)) && !isFinished(list, f.status)) f.status = finalOf(list);
         const wasDone = isFinished(list, it.status);
         const isDone = isFinished(list, f.status);
-        const reaction = f["r-fav"] ? "fav" : f["r-like"] ? "like" : f["r-dislike"] ? "dislike" : undefined;
         put("listItems", {
           ...it,
           text: f.text.trim(),
