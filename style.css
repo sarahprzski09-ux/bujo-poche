@@ -321,3 +321,11 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .center { text-align: center; }
 .react.big { flex-wrap: wrap; }
 .react.big .rx { border: 0; background: none; }
+
+/* Agenda : couleurs, motifs, domaines */
+.row.ev .time { background: var(--pat, none), color-mix(in srgb, var(--c) 45%, var(--surface)); }
+.radios.pats span { background: var(--pat, none), color-mix(in srgb, var(--c) 55%, var(--surface)); }
+.radios.pats input:checked + span { background: var(--pat, none), var(--c); color: var(--ink); border-color: var(--ink); }
+.radios.pops { gap: 8px; }
+.radios.pops span { width: 34px; height: 34px; }
+.radios input[type=checkbox]:checked + span { background: var(--accent); color: var(--accent-text); }

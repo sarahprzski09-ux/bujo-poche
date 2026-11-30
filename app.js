@@ -2,6 +2,7 @@
 // Aujourd'hui · Agenda · Listes · Journal & ma journée · Projets & appart, synchronisés (chiffrés) avec Bujo sur l'ordinateur.
 import { unb64url } from "./core.js";
 import { stickerSvg } from "./stickers.js";
+import { DOMAINS, domainIcons, EXTRA_COLORS, PATTERNS, patternCss } from "./agenda-style.js";
 import { S, bind, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
@@ -71,7 +72,9 @@ function eventsBetween(from, to) {
   for (const ev of coll("events")) for (const date of occurrences(ev, from, to)) out.push({ date, ev });
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.ev.start ?? "").localeCompare(b.ev.start ?? ""));
 }
-const evIcon = (ev) => (ev.kind === "anniversaire" ? "🎂" : ev.kind === "evenement" ? "✦" : "");
+const evIcon = (ev) => (ev.kind === "anniversaire" ? "🎂" : ev.kind === "evenement" ? "✦" : "") + domainIcons(ev.domains);
+/** Couleur et motif d'un rendez-vous (style CSS). */
+const evStyle = (ev) => `--c:${ev.color || pop(ev.pop)};--pat:${patternCss(ev.pattern).replace(/"/g, "&quot;")}`;
 
 /** Statuts d'une galerie, selon le nom de la liste — comme dans Bujo. */
 function statusesOf(l) {
@@ -208,7 +211,7 @@ function viewToday() {
     .filter((x) => x.due <= addDays(t, 7))
     .sort((a, b) => a.due.localeCompare(b.due));
   const evRow = ({ ev }) =>
-    `<li class="row ev" data-act="event" data-id="${ev.id}" style="--c:${pop(ev.pop)}"><span class="time">${ev.start ? esc(ev.start) : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}</span></li>`;
+    `<li class="row ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><span class="time">${ev.start ? esc(ev.start) : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}</span></li>`;
   const perTag = new Map();
   for (const l of logs) perTag.set(l.tag, (perTag.get(l.tag) ?? 0) + (l.minutes || 0));
   return {
@@ -270,14 +273,14 @@ function viewAgenda() {
     cells.push(
       `<button class="day ${d.slice(0, 7) !== N.month ? "out" : ""} ${d === today() ? "today" : ""} ${d === N.aday ? "sel" : ""}" data-act="aday" data-id="${d}"><b>${Number(d.slice(8))}</b><i>${list
         .slice(0, 3)
-        .map(({ ev }) => `<u style="background:${pop(ev.pop)}"></u>`)
+        .map(({ ev }) => `<u style="background:${ev.color || pop(ev.pop)}"></u>`)
         .join("")}</i></button>`,
     );
   }
   const sel = eventsBetween(N.aday, N.aday);
   const soon = eventsBetween(today(), addDays(today(), 30)).slice(0, 20);
   const evRow = ({ ev, date }, withDate) =>
-    `<li class="row ev" data-act="event" data-id="${ev.id}" style="--c:${pop(ev.pop)}"><span class="time">${withDate ? esc(fmtShort(date)) : ev.start ? esc(ev.start) + (ev.end ? `<br><small>${esc(ev.end)}</small>` : "") : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}${withDate && ev.start ? ` <small class="muted">${esc(ev.start)}</small>` : ""}${ev.note && !withDate ? `<small class="muted block">${esc(ev.note)}</small>` : ""}</span></li>`;
+    `<li class="row ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><span class="time">${withDate ? esc(fmtShort(date)) : ev.start ? esc(ev.start) + (ev.end ? `<br><small>${esc(ev.end)}</small>` : "") : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}${withDate && ev.start ? ` <small class="muted">${esc(ev.start)}</small>` : ""}${ev.note && !withDate ? `<small class="muted block">${esc(ev.note)}</small>` : ""}</span></li>`;
   return {
     title: "Agenda",
     script: `${MONTHS[m - 1]} ${y}`,
@@ -652,7 +655,8 @@ $sheet.addEventListener("submit", (e) => {
   const fd = Object.fromEntries(new FormData(e.target));
   if (sheetSubmit?.(fd) !== false) closeSheet();
 });
-const fld = (label, input) => `<label class="f"><span>${label}</span>${input}</label>`;
+// Un groupe de boutons n'est pas dans un <label> : sinon un toucher dans le vide cocherait le premier.
+const fld = (label, input) => (input.includes('class="radios') ? `<div class="f"><span>${label}</span>${input}</div>` : `<label class="f"><span>${label}</span>${input}</label>`);
 const radios = (name, opts, cur, cls = "") =>
   `<div class="radios ${cls}">${opts.map(([v, label, style]) => `<label ${style ? `style="${style}"` : ""}><input type="radio" name="${name}" value="${esc(v)}" ${String(cur) === String(v) ? "checked" : ""} /><span>${label}</span></label>`).join("")}</div>`;
 const popRadios = (cur) =>
@@ -675,7 +679,9 @@ function eventSheet(ev) {
        `<select name="repeat">${[["none", "Non"], ["weekly", "Chaque semaine"], ["monthly", "Chaque mois"], ["yearly", "Chaque année"]].map(([v, l]) => `<option value="${v}" ${ev.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select>`,
      )}</div>
      <div class="two">${fld("Début (vide = journée)", `<input type="time" name="start" value="${esc(ev.start ?? "")}" />`)}${fld("Fin", `<input type="time" name="end" value="${esc(ev.end ?? "")}" />`)}</div>
-     ${fld("Couleur", popRadios(ev.pop ?? 5))}
+     ${fld("Couleur", radios("color", [...[1, 2, 3, 4, 5, 6].map((n) => [`p${n}`, "", `--c:${pop(n)}`]), ...EXTRA_COLORS.map((c) => [c, "", `--c:${c}`])], ev.color || `p${ev.pop ?? 5}`, "pops"))}
+     ${fld("Motif de la bulle", radios("pattern", PATTERNS.map((p) => [p.k, esc(p.label), evStyle({ ...ev, pattern: p.k })]), ev.pattern ?? "", "pats"))}
+     ${fld("Domaines (facultatif, plusieurs possibles)", `<div class="radios">${DOMAINS.map((d) => `<label><input type="checkbox" name="dom-${d.k}" ${ev.domains?.includes(d.k) ? "checked" : ""} /><span>${d.icon} ${esc(d.label)}</span></label>`).join("")}</div>`)}
      ${fld("Note", `<textarea name="note" rows="2">${esc(ev.note ?? "")}</textarea>`)}`,
     {
       submit: (f) => {
@@ -688,7 +694,10 @@ function eventSheet(ev) {
           repeat: kind === "anniversaire" && f.repeat === "none" ? "yearly" : f.repeat,
           start: kind === "anniversaire" ? undefined : f.start || undefined,
           end: kind === "anniversaire" ? undefined : f.end || undefined,
-          pop: Number(f.pop) || ev.pop || 5,
+          pop: f.color?.startsWith("p") ? Number(f.color.slice(1)) : ev.pop || 5,
+          color: f.color && !f.color.startsWith("p") ? f.color : undefined,
+          pattern: f.pattern || undefined,
+          domains: DOMAINS.filter((d) => f[`dom-${d.k}`]).map((d) => d.k),
           note: f.note.trim() || undefined,
         });
       },
