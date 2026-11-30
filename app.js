@@ -297,8 +297,10 @@ function viewAgenda() {
 // ---------- Listes ----------
 function viewLists() {
   const lists = coll("lists");
+  if (N.list === "@discover") return viewDiscover();
   const list = lists.find((l) => l.id === N.list);
   if (!list) {
+    const toSort = deckNew().length;
     const groups = [...coll("listGroups")].sort(byOrder);
     const known = new Set(groups.map((g) => g.id));
     const orphans = lists.filter((l) => !known.has(l.groupId));
@@ -314,10 +316,11 @@ function viewLists() {
         return ls.length ? `<section class="group"><h2 style="--c:${pop(g.pop)}">${esc(g.name)}</h2><div class="tiles">${tiles(ls, g)}</div></section>` : "";
       })
       .join("");
+    const discoverTile = `<button class="discover-tile" data-act="openlist" data-id="@discover"><span>✨</span><b>Découvrir</b><small>${toSort ? `${toSort} suggestion${toSort > 1 ? "s" : ""} à trier` : "suggestions préparées par Bujo sur l’ordinateur"}</small></button>`;
     return {
       title: "Listes",
       script: "à cocher, à voir, à lire",
-      body: (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant. Créez-en dans Bujo (Listes), elles arriveront ici.</p>`,
+      body: discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant. Créez-en dans Bujo (Listes), elles arriveront ici.</p>`,
     };
   }
   const items = coll("listItems").filter((i) => i.listId === list.id);
@@ -372,6 +375,112 @@ function viewGallery(list, items) {
       ${disliked.length ? `<details class="basket"><summary>👎 Pas aimés · ${disliked.length}</summary><div class="gallery">${disliked.map(card).join("")}</div></details>` : ""}`,
     foot: `<button class="fab" data-act="newgitem" aria-label="Ajouter">+</button>`,
   };
+}
+
+// ---------- Découvrir (façon Tinder) ----------
+const SEEN = { film: "Déjà vu", serie: "Déjà vue", musique: "Déjà écouté", livre: "Déjà lu", video: "Déjà vu" };
+const targetList = (source) => coll("lists").find((l) => l.kind === "gallery" && l.source === source);
+const deckNew = () => coll("deck").filter((c) => c.state === "new" && targetList(c.source));
+function viewDiscover() {
+  const deck = deckNew();
+  const card = deck[0];
+  const list = card && targetList(card.source);
+  const img = card && image(card.image);
+  return {
+    back: true,
+    title: "Découvrir",
+    script: deck.length ? `${deck.length} à trier` : "tout est trié",
+    cls: "discover-main",
+    body: card
+      ? `<div class="dc-stage">
+          ${deck[1] ? `<div class="dc-card under">${image(deck[1].image) ? `<img src="${image(deck[1].image)}" alt="" />` : ""}</div>` : ""}
+          <article class="dc-card top" id="dc-top">
+            <div class="dc-img">${img ? `<img src="${img}" alt="" draggable="false" />` : `<em>${esc(list?.icon ?? "✦")}</em>`}<span class="dc-stamp yes">ÇA ME TENTE</span><span class="dc-stamp no">NON MERCI</span></div>
+            <div class="dc-body"><span class="dc-reason">${esc(card.reason)}</span><h3>${esc(card.title)}</h3>${card.meta ? `<p class="muted">${esc(card.meta)}</p>` : ""}${card.note ? `<p class="dc-note">${esc(card.note)}</p>` : ""}<p class="muted small">→ ${esc(list?.icon ?? "")} ${esc(list?.name ?? "")}</p></div>
+          </article>
+        </div>
+        <div class="dc-actions">
+          <button class="dc-btn no" data-act="swipe" data-id="no" aria-label="Pas pour moi">✕</button>
+          <button class="dc-btn seen" data-act="seen" aria-label="${SEEN[card.source]}">✓<small>${SEEN[card.source]}</small></button>
+          <button class="dc-btn yes" data-act="swipe" data-id="yes" aria-label="Ça me tente">♥</button>
+        </div>
+        <p class="fine center">Glissez la carte : à droite ça me tente, à gauche non merci.</p>`
+      : `<p class="empty">Plus rien à trier ✦<br /><small>Les nouvelles suggestions se préparent dans Bujo sur l’ordinateur (Listes → ✨ Découvrir).</small></p>`,
+  };
+}
+/** Trie la carte du dessus : ajoute à la bonne liste (à voir, ou déjà vu avec un avis). */
+function decideCard(choice, reaction) {
+  const card = deckNew()[0];
+  if (!card) return;
+  const list = targetList(card.source);
+  if (choice !== "no" && list) {
+    const done = choice === "seen";
+    put("listItems", {
+      id: uid(),
+      listId: list.id,
+      text: card.title,
+      meta: card.meta,
+      ref: card.ref,
+      link: card.link,
+      note: card.note?.slice(0, 600),
+      image: card.image,
+      status: done ? finalOf(list) : statusesOf(list)[0],
+      reaction,
+      doneAt: done ? today() : undefined,
+      order: Date.now(),
+    });
+  }
+  patch("deck", card.id, { state: choice });
+}
+function flyAway(dir, then) {
+  const el = document.getElementById("dc-top");
+  if (!el) return then();
+  el.style.transition = "transform .25s ease, opacity .25s";
+  el.style.transform = dir === "yes" ? "translateX(130%) rotate(18deg)" : dir === "no" ? "translateX(-130%) rotate(-18deg)" : "translateY(60%) scale(.8)";
+  el.style.opacity = "0";
+  vibrate();
+  setTimeout(then, 230);
+}
+// Glisser la carte du doigt (ou de la souris).
+let swipe = null;
+$app.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest("#dc-top");
+  if (!el) return;
+  swipe = { el, x: e.clientX, y: e.clientY, dx: 0, id: e.pointerId };
+  el.setPointerCapture(e.pointerId);
+  el.style.transition = "none";
+});
+$app.addEventListener("pointermove", (e) => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  swipe.dx = e.clientX - swipe.x;
+  const dy = (e.clientY - swipe.y) * 0.3;
+  swipe.el.style.transform = `translate(${swipe.dx}px, ${dy}px) rotate(${swipe.dx / 14}deg)`;
+  swipe.el.style.setProperty("--yes", Math.max(0, Math.min(1, swipe.dx / 110)));
+  swipe.el.style.setProperty("--no", Math.max(0, Math.min(1, -swipe.dx / 110)));
+});
+const endSwipe = () => {
+  if (!swipe) return;
+  const { el, dx } = swipe;
+  swipe = null;
+  if (Math.abs(dx) > 100) {
+    const dir = dx > 0 ? "yes" : "no";
+    flyAway(dir, () => decideCard(dir));
+  } else {
+    el.style.transition = "transform .2s";
+    el.style.transform = "";
+    el.style.setProperty("--yes", 0);
+    el.style.setProperty("--no", 0);
+  }
+};
+$app.addEventListener("pointerup", endSwipe);
+$app.addEventListener("pointercancel", endSwipe);
+function seenSheet() {
+  const card = deckNew()[0];
+  if (!card) return;
+  openSheet(
+    `${SEEN[card.source]} — et alors ?`,
+    `<div class="react big">${[["fav", "★", "Favori"], ["like", "♥", "J’aime"], ["dislike", "👎", "Pas aimé"], ["", "–", "Sans avis"]].map(([k, ic, lb]) => `<button type="button" class="rx ${k}" data-act2="seen" data-id="${k}"><span class="rx-ic">${ic}</span><span class="rx-lb">${lb}</span></button>`).join("")}</div>`,
+  );
 }
 
 // ---------- Journal & ma journée ----------
@@ -697,6 +806,11 @@ function menuSheet() {
 $sheet.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act2]");
   if (!el) return;
+  if (el.dataset.act2 === "seen") {
+    const r = el.dataset.id || undefined;
+    closeSheet();
+    return flyAway("seen", () => decideCard("seen", r));
+  }
   if (el.dataset.act2 === "sync") {
     closeSheet();
     sync();
@@ -770,6 +884,10 @@ $app.addEventListener("click", (e) => {
     // Listes
     case "openlist":
       return go({ list: id, editing: false });
+    case "swipe":
+      return flyAway(id, () => decideCard(id));
+    case "seen":
+      return seenSheet();
     case "edit":
       N.editing = !N.editing;
       return render();
