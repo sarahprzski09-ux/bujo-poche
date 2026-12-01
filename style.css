@@ -407,3 +407,6 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .tile small { color: var(--ink); opacity: .7; font-size: 12.5px; margin-top: -4px; }
 .ep-tick { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink) 25%, transparent); background: var(--surface); color: var(--accent-text); font-weight: 800; font-size: 16px; display: grid; place-items: center; padding: 0; }
 .ep-tick.on { background: var(--accent); border-color: var(--accent); }
+.ec-add { margin-top: 10px; padding-top: 10px; border-top: 1.5px dashed color-mix(in srgb, var(--ink) 12%, transparent); }
+.ec-add p { margin: 0 0 6px; }
+.ec-addb { display: flex; gap: 8px; flex-wrap: wrap; }

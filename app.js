@@ -237,7 +237,7 @@ function viewToday() {
       ${upNextHtml()}
       ${section(
         "Humeur du jour",
-        `<div class="moods">${MOODS.map((m, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}">${m}</button>`).join("")}</div>
+        `<div class="moods">${MOODS.map((m, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}">${m}</button>`).reverse().join("")}</div>
          <button class="link" data-act="journal-today">${entry?.text ? "Relire / continuer ma page du jour ›" : "Écrire quelques mots ›"}</button>`,
         "c2",
       )}
@@ -697,7 +697,17 @@ function viewEcrans() {
   } else if (N.q.trim()) {
     const q = fold(N.q.trim());
     const found = all.filter((t) => fold(t.title).includes(q)).sort((a, b) => a.title.localeCompare(b.title));
-    body = section(`Résultats <small>${found.length}</small>`, `<ul class="rows">${found.map((t) => titleRow(t)).join("") || `<li class="empty">Rien trouvé dans vos séries et films</li>`}</ul>`, "c3");
+    const lists = [["serie", "📺 Série"], ["film", "🎬 Film"]].filter(([src]) => targetList(src));
+    const addHtml = lists.length
+      ? `<div class="ec-add"><p class="muted small">Pas dans votre bibliothèque ? Ajoutez « ${esc(N.q.trim())} » à voir : Bujo sur l’ordinateur le retrouvera chez Bingers.</p><div class="ec-addb">${lists.map(([src, l]) => `<button class="btn" data-act="ecadd" data-id="${src}">+ ${l}</button>`).join("")}</div></div>`
+      : "";
+    const pending = coll("listItems").filter((i) => !i.bingers && fold(i.text).includes(q) && lists.some(([src]) => targetList(src)?.id === i.listId));
+    body =
+      section(
+        `Résultats <small>${found.length}</small>`,
+        `<ul class="rows">${found.map((t) => titleRow(t)).join("") || `<li class="empty">Rien trouvé dans vos séries et films</li>`}${pending.map((i) => `<li class="row un"><span class="un-img">⏳</span><span class="grow"><b>${esc(i.text)}</b><small class="muted d-block">ajouté · en attente de l’ordinateur</small></span></li>`).join("")}</ul>${addHtml}`,
+        "c3",
+      );
   } else if (N.etab === "series") {
     const g = (sts) => shows.filter((t) => sts.includes(t.status)).sort(byRecent);
     const known = ["watch_next", "progress_pending", "not_started", "collecting_dust", "upcoming", "watch_later", "to_watch", "completed", "caught_up", "stopped"];
@@ -801,6 +811,20 @@ function watchMany(t, list) {
   if (!todo.length) return;
   for (const e of todo.slice(0, -1)) put("screenActions", { id: uid(), action: "watch", title: t.id, season: e.season, episode: e.number });
   epAct({ ...t, seen: seenWith(t, todo, true) }, todo[todo.length - 1], "watch");
+}
+/** Après avoir coché un épisode : proposer de cocher aussi ceux d'avant (non vus). */
+function askPrevious(t, e) {
+  const before = epsOf(t).filter((x) => cmpEp(x, e) < 0 && aired(x) && !isSeen(t, x));
+  if (!before.length) return;
+  const inSeason = before.filter((x) => x.season === e.season).length;
+  const b = (k, label, cls = "") => `<button type="button" class="btn wide ${cls}" data-act2="ep" data-k="${k}" data-t="${t.id}" data-s="${e.season}" data-n="${e.number}">${label}</button>`;
+  openSheet(
+    `${epCode(e)} vu ✓`,
+    `<p>Cocher aussi les épisodes d’avant ?</p>
+     ${inSeason ? b("prevseason", `✓ Oui, les ${inSeason} d’avant dans la saison ${e.season}`) : ""}
+     ${before.length > inSeason ? b("prevall", `✓ Oui, tous depuis le début (${before.length})`, "soft") : ""}
+     <button type="button" class="btn wide danger-soft" data-act2="close">Non, juste celui-ci</button>`,
+  );
 }
 function seasonAll(t, s) {
   if (t) watchMany(t, epsOf(t).filter((e) => e.season === s));
@@ -1134,7 +1158,7 @@ function entrySheet(j) {
   openSheet(
     isNew ? "Nouvelle page" : "Ma page",
     `<div class="two">${fld("Date", `<input type="date" name="date" value="${esc(j.date)}" required />`)}</div>
-     ${radios("mood", [["", "–"], ...MOODS.map((m, i) => [i + 1, m])], j.mood ?? "", "moods-r")}
+     ${radios("mood", [["", "–"], ...MOODS.map((m, i) => [i + 1, m]).reverse()], j.mood ?? "", "moods-r")}
      <textarea name="text" rows="11" class="paper" placeholder="Ce que j’ai envie de garder de cette journée…" ${isNew ? "autofocus" : ""}>${esc(j.text)}</textarea>`,
     {
       submit: (f) => {
@@ -1233,8 +1257,14 @@ $sheet.addEventListener("click", (e) => {
     if (el.dataset.act2 === "movie") return movieAct(t, k);
     const e = { season: Number(el.dataset.s), number: Number(el.dataset.n) };
     if (k === "upto") return watchMany(t, epsOf(t).filter((x) => cmpEp(x, e) <= 0));
+    if (k === "prevseason" || k === "prevall") return watchMany(t, epsOf(t).filter((x) => cmpEp(x, e) < 0 && (k === "prevall" || x.season === e.season)));
+    if (k === "watch") {
+      epAct(t, e, "watch");
+      return askPrevious(find("screen", t.id), epsOf(t).find((x) => cmpEp(x, e) === 0) ?? e);
+    }
     return epAct(t, e, k);
   }
+  if (el.dataset.act2 === "close") return closeSheet();
   if (el.dataset.act2 === "sync") {
     closeSheet();
     sync();
@@ -1259,6 +1289,14 @@ $app.addEventListener("click", (e) => {
       return N.project ? go({ project: null }) : go({ more: null });
     case "esearch":
       return;
+    case "ecadd": {
+      const l = targetList(id);
+      const text = N.q.trim();
+      if (!l || !text) return;
+      vibrate();
+      put("listItems", { id: uid(), listId: l.id, text, status: statusesOf(l)[0], order: Date.now() });
+      return render();
+    }
     case "eclear":
       return go({ q: "" });
     case "openshow-tab":
@@ -1285,8 +1323,10 @@ $app.addEventListener("click", (e) => {
     case "eptick": {
       const sh = find("screen", N.show);
       const e = epsOf(sh ?? {}).find((x) => x.season === Number(el.dataset.s) && x.number === Number(el.dataset.n));
-      if (sh && e) epAct(sh, e, isSeen(sh, e) ? "unwatch" : "watch");
-      return;
+      if (!sh || !e) return;
+      if (isSeen(sh, e)) return epAct(sh, e, "unwatch");
+      epAct(sh, e, "watch");
+      return askPrevious(sh, e);
     }
     case "ep":
       return episodeSheet(find("screen", N.show), el.dataset.s, el.dataset.n);
