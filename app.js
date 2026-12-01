@@ -714,6 +714,11 @@ function viewEcrans() {
   return { title: "Écrans", script: "séries & films", body: seg + search + note + body };
 }
 
+/** Pas encore d'épisodes pour cette série : on les demande à l'ordinateur. */
+function askEps(id) {
+  const t = find("screen", id);
+  if (t && t.kind === "show" && !t.eps?.length && !t.wantEps) patch("screen", id, { wantEps: true });
+}
 function viewShow(t) {
   const eps = epsOf(t);
   const seasons = [...new Set(eps.map((e) => e.season))].sort((a, b) => a - b);
@@ -728,7 +733,7 @@ function viewShow(t) {
     </div></div>`;
   let body;
   if (!eps.length) {
-    body = `<p class="empty">La liste des épisodes arrive à la prochaine synchro de Bujo sur l’ordinateur (avec Bingers relié).</p>`;
+    body = `<p class="empty">⏳ Épisodes demandés à l’ordinateur.<br /><small>Ils arrivent en une minute ou deux si Bujo est ouvert sur l’ordinateur, sinon à sa prochaine ouverture. Touchez « à jour » en haut pour vérifier.</small></p>`;
   } else {
     const unseen = list.filter((e) => aired(e) && !isSeen(t, e)).length;
     const seenAll = list.every((e) => !aired(e) || isSeen(t, e));
@@ -1238,6 +1243,7 @@ $app.addEventListener("click", (e) => {
     case "eclear":
       return go({ q: "" });
     case "openshow-tab":
+      askEps(id);
       return go({ tab: "ecrans", show: id, season: null });
     case "goto-ecrans":
       return go({ tab: "ecrans", etab: id, show: null });
@@ -1251,6 +1257,7 @@ $app.addEventListener("click", (e) => {
       if (id === "soiree") (SO.started = false), (SO.round = 1);
       return go({ etab: id, show: null });
     case "openshow":
+      askEps(id);
       return go({ show: id, season: null });
     case "season":
       N.season = Number(id);
