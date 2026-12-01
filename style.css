@@ -405,3 +405,5 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .row.ep.next { background: color-mix(in srgb, var(--pop5) 22%, transparent); border-radius: 16px; }
 .btn.soft { background: color-mix(in srgb, var(--pop5) 35%, var(--surface)); }
 .tile small { color: var(--ink); opacity: .7; font-size: 12.5px; margin-top: -4px; }
+.ep-tick { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--ink) 25%, transparent); background: var(--surface); color: var(--accent-text); font-weight: 800; font-size: 16px; display: grid; place-items: center; padding: 0; }
+.ep-tick.on { background: var(--accent); border-color: var(--accent); }

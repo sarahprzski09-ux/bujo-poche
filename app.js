@@ -621,9 +621,27 @@ function viewSoiree() {
 // ---------- Écrans (séries et films, via Bingers sur l'ordinateur) ----------
 const ST_LABEL = { watch_next: "En cours", progress_pending: "En cours", not_started: "Pas commencée", caught_up: "À jour", completed: "Terminée", upcoming: "Nouvel épisode bientôt", watch_later: "Pour plus tard", stopped: "Abandonnée", collecting_dust: "En pause", to_watch: "À voir", watched: "Vu" };
 const cmpEp = (a, b) => a.season - b.season || a.number - b.number;
-const epsOf = (t) => (t.eps ?? []).map(([season, number, title, aired]) => ({ season, number, title, aired_at: aired })).sort(cmpEp);
+const epsOf = (t) => (t.eps ?? []).map(([season, number, title, aired], i) => ({ season, number, title, aired_at: aired, i })).sort(cmpEp);
 const aired = (e) => !e.aired_at || e.aired_at.slice(0, 10) <= today();
-const isSeen = (t, e) => !!t.furthest && cmpEp(e, t.furthest) <= 0;
+// Vu : épisode par épisode d'après Bingers quand l'ordinateur l'a envoyé, sinon « jusqu'au plus loin regardé ».
+const hasMap = (t) => !!t.seen && !!t.eps && t.seen.length === t.eps.length;
+const isSeen = (t, e) => {
+  if (hasMap(t)) {
+    const i = e.i ?? t.eps.findIndex(([s, n]) => s === e.season && n === e.number);
+    if (i >= 0) return t.seen[i] === "1";
+  }
+  return t.status === "completed" || (!!t.furthest && cmpEp(e, t.furthest) <= 0);
+};
+/** Coche / décoche ces épisodes tout de suite (Bingers confirmera). */
+function seenWith(t, list, value) {
+  if (!t.eps?.length) return t.seen;
+  const cur = (hasMap(t) ? t.seen : epsOf(t).reduce((a, e) => ((a[e.i] = isSeen({ ...t, seen: undefined }, e) ? "1" : "0"), a), []).join("")).split("");
+  for (const e of list) {
+    const i = t.eps.findIndex(([s, n]) => s === Number(e.season) && n === Number(e.number));
+    if (i >= 0) cur[i] = value ? "1" : "0";
+  }
+  return cur.join("");
+}
 const fold = (x) => (x ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const posterHtml = (t, cls = "un-img") => {
   const img = image(t.poster);
@@ -743,11 +761,11 @@ function viewShow(t) {
           const seen = isSeen(t, e);
           const fut = !aired(e);
           const isNext = t.next && cmpEp(t.next, e) === 0;
-          return `<li class="row ep ${seen ? "seen" : ""} ${fut ? "fut" : ""} ${isNext ? "next" : ""}" data-act="ep" data-s="${e.season}" data-n="${e.number}"><span class="ep-n">${e.number}</span><span class="grow">${esc(e.title || `Épisode ${e.number}`)}<small class="muted d-block">${e.aired_at ? esc(fmtShort(e.aired_at.slice(0, 10))) : ""}${isNext ? " · à voir ensuite" : ""}</small></span><span class="ep-st" aria-label="${seen ? "vu" : fut ? "pas encore sorti" : "pas vu"}">${seen ? "✓" : fut ? "⏳" : ""}</span></li>`;
+          return `<li class="row ep ${seen ? "seen" : ""} ${fut ? "fut" : ""} ${isNext ? "next" : ""}" data-act="ep" data-s="${e.season}" data-n="${e.number}"><span class="ep-n">${e.number}</span><span class="grow">${esc(e.title || `Épisode ${e.number}`)}<small class="muted d-block">${e.aired_at ? esc(fmtShort(e.aired_at.slice(0, 10))) : ""}${isNext ? " · à voir ensuite" : ""}</small></span>${fut ? `<span class="ep-st" aria-label="pas encore sorti">⏳</span>` : `<button class="ep-tick ${seen ? "on" : ""}" data-act="eptick" data-s="${e.season}" data-n="${e.number}" aria-label="${seen ? "Vu (toucher pour décocher)" : "Marquer vu"}">${seen ? "✓" : ""}</button>`}</li>`;
         })
         .join("")}</ul>
       ${unseen ? `<button class="btn wide" data-act="seasonall" data-id="${s}">✓ Toute la saison ${s} vue</button>` : ""}
-      ${seenAll && list.length ? `<p class="fine center">Touchez un épisode pour le marquer revu, ou reprendre la série à partir de là.</p>` : ""}`;
+      ${seenAll && list.length ? `<p class="fine center">Touchez le titre d’un épisode pour « revu » ou « reprendre ici ».</p>` : ""}`;
   }
   return { back: true, title: t.title, script: t.year ? String(t.year) : "série", body: head + (t.overview ? `<p class="sh-over">${esc(t.overview)}</p>` : "") + body };
 }
@@ -773,6 +791,7 @@ function epAct(t, e, kind, { quiet = false } = {}) {
     p = {};
     if (t.furthest && cmpEp(ep, t.furthest) === 0) p = { furthest: [...eps].reverse().find((y) => cmpEp(y, ep) < 0) ?? null, next: ep, status: "watch_next" };
   }
+  if (kind === "watch" || kind === "unwatch") p.seen = seenWith(t, [ep], kind === "watch");
   if (!quiet) vibrate();
   if (Object.keys(p).length) patch("screen", t.id, p);
 }
@@ -781,7 +800,7 @@ function watchMany(t, list) {
   const todo = list.filter((e) => aired(e) && !isSeen(t, e));
   if (!todo.length) return;
   for (const e of todo.slice(0, -1)) put("screenActions", { id: uid(), action: "watch", title: t.id, season: e.season, episode: e.number });
-  epAct(t, todo[todo.length - 1], "watch");
+  epAct({ ...t, seen: seenWith(t, todo, true) }, todo[todo.length - 1], "watch");
 }
 function seasonAll(t, s) {
   if (t) watchMany(t, epsOf(t).filter((e) => e.season === s));
@@ -1263,6 +1282,12 @@ $app.addEventListener("click", (e) => {
       N.season = Number(id);
       saveNav();
       return render();
+    case "eptick": {
+      const sh = find("screen", N.show);
+      const e = epsOf(sh ?? {}).find((x) => x.season === Number(el.dataset.s) && x.number === Number(el.dataset.n));
+      if (sh && e) epAct(sh, e, isSeen(sh, e) ? "unwatch" : "watch");
+      return;
+    }
     case "ep":
       return episodeSheet(find("screen", N.show), el.dataset.s, el.dataset.n);
     case "seasonall":
