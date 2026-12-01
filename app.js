@@ -101,11 +101,16 @@ const tags = () => S.data?.tags ?? [];
 const tagOf = (key) => tags().find((t) => t.key === key) ?? { key, label: key, icon: "📌", pop: 6 };
 
 // ---------- Navigation (gardée sur le téléphone) ----------
-const N = { tab: "jour", list: null, project: null, jtab: "journee", ptab: "projets", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
+const N = { tab: "jour", list: null, project: null, jtab: "journee", ptab: "projets", more: null, etab: "suivre", show: null, season: null, q: "", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
 N.jday = today();
 N.aday = today();
 N.month = today().slice(0, 7);
-const saveNav = () => lsSet("bujo-poche-nav", { tab: N.tab, list: N.list, project: N.project, jtab: N.jtab, ptab: N.ptab, gfilter: N.gfilter });
+// Anciennes positions (avant la nouvelle barre du bas).
+if (N.tab === "journal" || N.tab === "projets") (N.more = N.tab), (N.tab = "plus");
+if (N.list === "@soiree" || N.list === "@discover") (N.tab = "ecrans"), (N.etab = N.list === "@soiree" ? "soiree" : "decouvrir"), (N.list = null);
+N.q = "";
+const saveNav = () => lsSet("bujo-poche-nav", { tab: N.tab, list: N.list, project: N.project, jtab: N.jtab, ptab: N.ptab, gfilter: N.gfilter, more: N.more, etab: N.etab, show: N.show, season: N.season });
+const isSoiree = () => N.tab === "ecrans" && N.etab === "soiree" && !N.show;
 const go = (p) => {
   Object.assign(N, p);
   saveNav();
@@ -121,13 +126,15 @@ const ICONS = {
   listes: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>'),
   journal: svg('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/>'),
   projets: svg('<path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/>'),
+  ecrans: svg('<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4M10.5 8.8v4.4l3.8-2.2z"/>'),
+  plus: svg('<circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>'),
 };
 const TABS = [
-  ["jour", "Aujourd’hui"],
+  ["jour", "Jour"],
   ["agenda", "Agenda"],
   ["listes", "Listes"],
-  ["journal", "Journal"],
-  ["projets", "Projets"],
+  ["ecrans", "Écrans"],
+  ["plus", "Plus"],
 ];
 const badge = `<span class="badge"><span>b</span></span>`;
 
@@ -164,7 +171,7 @@ function render() {
   // Garde la saisie en cours (la page est redessinée après chaque synchronisation).
   const a = document.activeElement;
   const keep = a && $app.contains(a) && a.dataset.k ? { k: a.dataset.k, v: a.value, s: a.selectionStart, e: a.selectionEnd } : null;
-  const view = { jour: viewToday, agenda: viewAgenda, listes: viewLists, journal: viewJournal, projets: viewProjects }[N.tab] ?? viewToday;
+  const view = { jour: viewToday, agenda: viewAgenda, listes: viewLists, ecrans: viewEcrans, plus: viewPlus }[N.tab] ?? viewToday;
   const v = view();
   $app.innerHTML = `
     <header class="top">
@@ -267,7 +274,7 @@ function upNextHtml() {
   const list = coll("screen")
     .filter((t) => t.kind === "show" && t.next && (!t.next.aired_at || t.next.aired_at.slice(0, 10) <= t0) && !["stopped", "watch_later", "completed"].includes(t.status))
     .sort((a, b) => (b.lastWatchedAt ?? "").localeCompare(a.lastWatchedAt ?? ""))
-    .slice(0, 5);
+    .slice(0, 3);
   if (!list.length) return "";
   const waiting = coll("screenActions").length;
   return section(
@@ -275,9 +282,9 @@ function upNextHtml() {
     `<ul class="rows">${list
       .map((t) => {
         const img = image(t.poster);
-        return `<li class="row un"><span class="un-img">${img ? `<img src="${img}" alt="" />` : "📺"}</span><span class="grow"><b>${esc(t.title)}</b><small class="muted block">${esc(epCode(t.next))}${t.next.title ? ` · ${esc(t.next.title)}` : ""}</small></span><button class="pill" data-act="epseen" data-id="${t.id}">✓ Vu</button></li>`;
+        return `<li class="row un" data-act="openshow-tab" data-id="${t.id}"><span class="un-img">${img ? `<img src="${img}" alt="" />` : "📺"}</span><span class="grow"><b>${esc(t.title)}</b><small class="muted d-block">${esc(epCode(t.next))}${t.next.title ? ` · ${esc(t.next.title)}` : ""}</small></span><button class="pill" data-act="epseen" data-id="${t.id}">✓ Vu</button></li>`;
       })
-      .join("")}</ul>`,
+      .join("")}</ul><button class="link" data-act="goto-ecrans" data-id="suivre">Toutes mes séries ›</button>`,
     "c5",
   );
 }
@@ -312,7 +319,7 @@ function viewAgenda() {
   const marksHtml = `<div class="marks">${DAY_MARKS.map((m) => `<button class="${cur.includes(m.k) ? "on" : ""}" data-act="mark" data-id="${m.k}">${m.icon} ${esc(m.label)}</button>`).join("")}</div>
     ${cur.includes("vacances") ? `<p class="fine">🌴 Vacances : le travail disparaît de ce jour.</p>` : cur.includes("malade") ? `<label class="nowork"><input type="checkbox" data-act="nowork" ${mk?.noWork ? "checked" : ""} /> Pas de travail ce jour-là</label>` : ""}`;
   const evRow = ({ ev, date }, withDate) =>
-    `<li class="row ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><span class="time">${withDate ? esc(fmtShort(date)) : ev.start ? esc(ev.start) + (ev.end ? `<br><small>${esc(ev.end)}</small>` : "") : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}${withDate && ev.start ? ` <small class="muted">${esc(ev.start)}</small>` : ""}${ev.note && !withDate ? `<small class="muted block">${esc(ev.note)}</small>` : ""}</span></li>`;
+    `<li class="row ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><span class="time">${withDate ? esc(fmtShort(date)) : ev.start ? esc(ev.start) + (ev.end ? `<br><small>${esc(ev.end)}</small>` : "") : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}${withDate && ev.start ? ` <small class="muted">${esc(ev.start)}</small>` : ""}${ev.note && !withDate ? `<small class="muted d-block">${esc(ev.note)}</small>` : ""}</span></li>`;
   return {
     title: "Agenda",
     script: `${MONTHS[m - 1]} ${y}`,
@@ -333,8 +340,6 @@ function viewAgenda() {
 // ---------- Listes ----------
 function viewLists() {
   const lists = coll("lists");
-  if (N.list === "@discover") return viewDiscover();
-  if (N.list === "@soiree") return viewSoiree();
   const list = lists.find((l) => l.id === N.list);
   if (!list) {
     const toSort = deckNew().length;
@@ -353,12 +358,11 @@ function viewLists() {
         return ls.length ? `<section class="group"><h2 style="--c:${pop(g.pop)}">${esc(g.name)}</h2><div class="tiles">${tiles(ls, g)}</div></section>` : "";
       })
       .join("");
-    const soireeTile = `<button class="discover-tile soiree-tile" data-act="openlist" data-id="@soiree"><span>🍿</span><b>Ce soir ?</b><small>choisir un film ou une série à voir ou revoir</small></button>`;
-    const discoverTile = `<button class="discover-tile" data-act="openlist" data-id="@discover"><span>✨</span><b>Découvrir</b><small>${toSort ? `${toSort} suggestion${toSort > 1 ? "s" : ""} à trier` : "suggestions préparées par Bujo sur l’ordinateur"}</small></button>`;
+    const discoverTile = toSort ? `<button class="discover-tile" data-act="goto-ecrans" data-id="decouvrir"><span>✨</span><b>Découvrir</b><small>${toSort} suggestion${toSort > 1 ? "s" : ""} à trier</small></button>` : "";
     return {
       title: "Listes",
       script: "à cocher, à voir, à lire",
-      body: soireeTile + discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant. Créez-en dans Bujo (Listes), elles arriveront ici.</p>`,
+      body: discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant. Créez-en dans Bujo (Listes), elles arriveront ici.</p>`,
     };
   }
   const items = coll("listItems").filter((i) => i.listId === list.id);
@@ -366,7 +370,7 @@ function viewLists() {
   const todo = items.filter((i) => !i.done).sort(byOrder);
   const done = items.filter((i) => i.done).sort(byOrder);
   const row = (i) => `
-    <li class="row big ${i.done ? "done" : ""}">${tick(i.done, "item", i.id)}<span class="grow" data-act="item" data-id="${i.id}">${esc(i.text)}${i.note ? `<small class="muted block">${esc(i.note)}</small>` : ""}</span>${N.editing ? `<button class="x" data-act="delitem" data-id="${i.id}" aria-label="Retirer">✕</button>` : ""}</li>`;
+    <li class="row big ${i.done ? "done" : ""}">${tick(i.done, "item", i.id)}<span class="grow" data-act="item" data-id="${i.id}">${esc(i.text)}${i.note ? `<small class="muted d-block">${esc(i.note)}</small>` : ""}</span>${N.editing ? `<button class="x" data-act="delitem" data-id="${i.id}" aria-label="Retirer">✕</button>` : ""}</li>`;
   return {
     back: true,
     title: `${list.icon} ${list.name}`,
@@ -505,7 +509,7 @@ const endSwipe = () => {
   swipe = null;
   if (Math.abs(dx) > 100) {
     const dir = dx > 0 ? "yes" : "no";
-    flyAway(dir, () => (N.list === "@soiree" ? soireeChoose(dir === "yes") : decideCard(dir)));
+    flyAway(dir, () => (isSoiree() ? soireeChoose(dir === "yes") : decideCard(dir)));
   } else {
     el.style.transition = "transform .2s";
     el.style.transform = "";
@@ -584,7 +588,7 @@ function viewSoiree() {
     const t = coll("screen").find((x) => x.id === w.bingers);
     const where = t?.where?.streaming?.length ? `<p>▶ ${esc(t.where.streaming.join(", "))}</p>` : "";
     body = `<div class="so-win">${img(w) ? `<img src="${img(w)}" alt="" />` : `<em>🍿</em>`}<span class="dc-reason">Ce soir 🎉</span><h3>${esc(w.text)}</h3><p class="muted">${esc(meta(w))}</p>${where}
-      <button class="btn wide" data-act="back">🍿 C’est parti</button><button class="btn wide" data-act="soiree-seen">✓ Marquer vu ce soir</button><button class="link" data-act="soiree-again">Recommencer</button></div>`;
+      <button class="btn wide" data-act="soiree-again">🍿 C’est parti</button><button class="btn wide" data-act="soiree-seen">✓ Marquer vu ce soir</button><button class="link" data-act="soiree-again">Recommencer</button></div>`;
   } else if (!SO.pool.length) {
     body = `<p class="empty">Rien à voir ou à revoir ici.<br /><small>Le bouton + d’une affiche déjà vue la met « à revoir ».</small></p>`;
   } else if (SO.idx >= SO.pool.length) {
@@ -614,12 +618,242 @@ function viewSoiree() {
   return { back: true, title: "Ce soir ?", script: "on regarde quoi", cls: "discover-main", body: kinds + pf + body };
 }
 
+// ---------- Écrans (séries et films, via Bingers sur l'ordinateur) ----------
+const ST_LABEL = { watch_next: "En cours", progress_pending: "En cours", not_started: "Pas commencée", caught_up: "À jour", completed: "Terminée", upcoming: "Nouvel épisode bientôt", watch_later: "Pour plus tard", stopped: "Abandonnée", collecting_dust: "En pause", to_watch: "À voir", watched: "Vu" };
+const cmpEp = (a, b) => a.season - b.season || a.number - b.number;
+const epsOf = (t) => (t.eps ?? []).map(([season, number, title, aired]) => ({ season, number, title, aired_at: aired })).sort(cmpEp);
+const aired = (e) => !e.aired_at || e.aired_at.slice(0, 10) <= today();
+const isSeen = (t, e) => !!t.furthest && cmpEp(e, t.furthest) <= 0;
+const fold = (x) => (x ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const posterHtml = (t, cls = "un-img") => {
+  const img = image(t.poster);
+  return `<span class="${cls}">${img ? `<img src="${img}" alt="" loading="lazy" />` : t.kind === "movie" ? "🎬" : "📺"}</span>`;
+};
+function showSub(t) {
+  if (t.kind === "movie") return [t.year, ST_LABEL[t.status] ?? ""].filter(Boolean).join(" · ");
+  const bits = [];
+  if (t.rewatching) bits.push("↻ revisionnage");
+  if (t.next && aired(t.next)) bits.push(`Prochain : ${epCode(t.next)}${t.next.title ? ` · ${t.next.title}` : ""}`);
+  else if (t.next?.aired_at) bits.push(`${epCode(t.next)} le ${fmtShort(t.next.aired_at.slice(0, 10))}`);
+  else if (t.furthest) bits.push(`Vu jusqu’à ${epCode(t.furthest)}`);
+  else bits.push(ST_LABEL[t.status] ?? "");
+  return bits.join(" · ");
+}
+const titleRow = (t, btn = "") =>
+  `<li class="row un" data-act="${t.kind === "show" ? "openshow" : "movie"}" data-id="${t.id}">${posterHtml(t)}<span class="grow"><b>${esc(t.title)}</b><small class="muted d-block">${esc(showSub(t))}</small></span>${btn || `<span class="chev">›</span>`}</li>`;
+const seenBtn = (t) => `<button class="pill" data-act="epseen" data-id="${t.id}">✓ Vu</button>`;
+const groupBlock = (title, list, cls, { fold: folded = false, btn } = {}) => {
+  if (!list.length) return "";
+  const inner = `<ul class="rows">${list.map((t) => titleRow(t, btn?.(t))).join("")}</ul>`;
+  return folded
+    ? `<details class="basket ec-fold"><summary>${title} · ${list.length}</summary><div class="block ${cls}">${inner}</div></details>`
+    : section(`${title} <small>${list.length}</small>`, inner, cls);
+};
+const byRecent = (a, b) => (b.lastWatchedAt ?? "").localeCompare(a.lastWatchedAt ?? "") || a.title.localeCompare(b.title);
+
+function viewEcrans() {
+  const cur = N.show && find("screen", N.show);
+  if (cur?.kind === "show") return viewShow(cur);
+  const all = coll("screen");
+  const shows = all.filter((t) => t.kind === "show");
+  const movies = all.filter((t) => t.kind === "movie");
+  const toSort = deckNew().length;
+  const segs = [
+    ["suivre", "À suivre"],
+    ["series", "Séries"],
+    ["films", "Films"],
+    ["soiree", "Ce soir"],
+    ["decouvrir", toSort ? `Découvrir · ${toSort}` : "Découvrir"],
+  ];
+  const seg = `<div class="filters ec-tabs">${segs.map(([k, l]) => `<button class="${N.etab === k ? "on" : ""}" data-act="etab" data-id="${k}">${l}</button>`).join("")}</div>`;
+  if (N.etab === "soiree" || N.etab === "decouvrir") {
+    const v = N.etab === "soiree" ? viewSoiree() : viewDiscover();
+    return { ...v, back: false, title: "Écrans", script: N.etab === "soiree" ? "on regarde quoi ce soir ?" : v.script, body: seg + v.body };
+  }
+  const search = `<div class="search"><input type="search" data-k="esearch" data-act="esearch" value="${esc(N.q)}" placeholder="Chercher une série, un film…" autocomplete="off" enterkeyhint="search" />${N.q ? `<button data-act="eclear" aria-label="Effacer">✕</button>` : ""}</div>`;
+  const waiting = coll("screenActions").length;
+  const note = waiting ? `<p class="fine center">${waiting} action${waiting > 1 ? "s" : ""} en attente : Bujo sur l’ordinateur les enverra à Bingers.</p>` : "";
+  let body;
+  if (!all.length) {
+    body = `<p class="empty">Aucune série ni aucun film pour l’instant.<br /><small>Reliez Bingers dans Bujo sur l’ordinateur (rubrique Écrans) : tout arrivera ici à la synchro.</small></p>`;
+  } else if (N.q.trim()) {
+    const q = fold(N.q.trim());
+    const found = all.filter((t) => fold(t.title).includes(q)).sort((a, b) => a.title.localeCompare(b.title));
+    body = section(`Résultats <small>${found.length}</small>`, `<ul class="rows">${found.map((t) => titleRow(t)).join("") || `<li class="empty">Rien trouvé dans vos séries et films</li>`}</ul>`, "c3");
+  } else if (N.etab === "series") {
+    const g = (sts) => shows.filter((t) => sts.includes(t.status)).sort(byRecent);
+    const known = ["watch_next", "progress_pending", "not_started", "collecting_dust", "upcoming", "watch_later", "to_watch", "completed", "caught_up", "stopped"];
+    body =
+      groupBlock("En cours", [...g(["watch_next", "progress_pending", "collecting_dust"]), ...shows.filter((t) => !known.includes(t.status))], "c5") +
+      groupBlock("Pas commencées", g(["not_started", "to_watch"]), "c2") +
+      groupBlock("Nouvel épisode bientôt", g(["upcoming"]), "c4") +
+      groupBlock("Pour plus tard", g(["watch_later"]), "c3", { fold: true }) +
+      groupBlock("Terminées & à jour", g(["completed", "caught_up"]), "c1", { fold: true }) +
+      groupBlock("Abandonnées", g(["stopped"]), "c6", { fold: true });
+  } else if (N.etab === "films") {
+    const seen = movies.filter((t) => t.status === "watched").sort(byRecent);
+    const rest = movies.filter((t) => t.status !== "watched").sort((a, b) => a.title.localeCompare(b.title));
+    body = groupBlock("À voir", rest, "c2") + groupBlock("Vus", seen, "c1", { fold: true }) || `<p class="empty">Aucun film.</p>`;
+  } else {
+    const next = shows.filter((t) => t.next && aired(t.next) && !["stopped", "watch_later", "completed"].includes(t.status)).sort(byRecent);
+    const soon = shows
+      .filter((t) => t.next?.aired_at && !aired(t.next) && t.status !== "stopped")
+      .sort((a, b) => a.next.aired_at.localeCompare(b.next.aired_at))
+      .slice(0, 12);
+    body =
+      (groupBlock("Prochain épisode", next, "c5", { btn: seenBtn }) || section("Prochain épisode", `<p class="muted">Rien en attente : vous êtes à jour ✦</p>`, "c5")) +
+      (soon.length
+        ? section(
+            "Bientôt",
+            `<ul class="rows">${soon.map((t) => `<li class="row un" data-act="openshow" data-id="${t.id}">${posterHtml(t)}<span class="grow"><b>${esc(t.title)}</b><small class="muted d-block">${esc(epCode(t.next))} · ${esc(relDays(t.next.aired_at.slice(0, 10)))}</small></span><span class="chev">›</span></li>`).join("")}</ul>`,
+            "c4",
+          )
+        : "") +
+      `<p class="fine center">Pour revoir des épisodes ou reprendre une série : onglet Séries, ou cherchez-la ci-dessus.</p>`;
+  }
+  return { title: "Écrans", script: "séries & films", body: seg + search + note + body };
+}
+
+function viewShow(t) {
+  const eps = epsOf(t);
+  const seasons = [...new Set(eps.map((e) => e.season))].sort((a, b) => a - b);
+  const want = N.season ?? t.next?.season ?? t.furthest?.season ?? seasons[0];
+  const s = seasons.includes(want) ? want : seasons[0];
+  const list = eps.filter((e) => e.season === s);
+  const where = t.where?.streaming?.length ? `<p class="muted small">▶ ${esc(t.where.streaming.join(", "))}</p>` : "";
+  const head = `<div class="sh-head">${posterHtml(t, "sh-img")}<div class="sh-info">
+      <span class="tag">${esc(ST_LABEL[t.status] ?? t.status)}</span>${t.rewatching ? ` <span class="tag soft">↻ revisionnage</span>` : ""}
+      <p>${t.furthest ? `Vu jusqu’à <b>${esc(epCode(t.furthest))}</b>` : "Pas encore commencée"}</p>${where}
+      ${t.next && aired(t.next) ? `<button class="pill" data-act="epseen" data-id="${t.id}">✓ ${esc(epCode(t.next))} vu</button>` : ""}
+    </div></div>`;
+  let body;
+  if (!eps.length) {
+    body = `<p class="empty">La liste des épisodes arrive à la prochaine synchro de Bujo sur l’ordinateur (avec Bingers relié).</p>`;
+  } else {
+    const unseen = list.filter((e) => aired(e) && !isSeen(t, e)).length;
+    const seenAll = list.every((e) => !aired(e) || isSeen(t, e));
+    body = `${seasons.length > 1 ? `<div class="filters">${seasons.map((n) => `<button class="${n === s ? "on" : ""}" data-act="season" data-id="${n}">Saison ${n}</button>`).join("")}</div>` : ""}
+      <ul class="rows card eps">${list
+        .map((e) => {
+          const seen = isSeen(t, e);
+          const fut = !aired(e);
+          const isNext = t.next && cmpEp(t.next, e) === 0;
+          return `<li class="row ep ${seen ? "seen" : ""} ${fut ? "fut" : ""} ${isNext ? "next" : ""}" data-act="ep" data-s="${e.season}" data-n="${e.number}"><span class="ep-n">${e.number}</span><span class="grow">${esc(e.title || `Épisode ${e.number}`)}<small class="muted d-block">${e.aired_at ? esc(fmtShort(e.aired_at.slice(0, 10))) : ""}${isNext ? " · à voir ensuite" : ""}</small></span><span class="ep-st" aria-label="${seen ? "vu" : fut ? "pas encore sorti" : "pas vu"}">${seen ? "✓" : fut ? "⏳" : ""}</span></li>`;
+        })
+        .join("")}</ul>
+      ${unseen ? `<button class="btn wide" data-act="seasonall" data-id="${s}">✓ Toute la saison ${s} vue</button>` : ""}
+      ${seenAll && list.length ? `<p class="fine center">Touchez un épisode pour le marquer revu, ou reprendre la série à partir de là.</p>` : ""}`;
+  }
+  return { back: true, title: t.title, script: t.year ? String(t.year) : "série", body: head + (t.overview ? `<p class="sh-over">${esc(t.overview)}</p>` : "") + body };
+}
+
+/** Une action sur un épisode : envoyée à Bingers par l'ordinateur ; ici on met à jour tout de suite. */
+function epAct(t, e, kind, { quiet = false } = {}) {
+  if (!t) return;
+  const ep = { season: Number(e.season), number: Number(e.number) };
+  const eps = epsOf(t);
+  const now = new Date().toISOString();
+  const after = (x) => eps.find((y) => cmpEp(y, x) > 0) ?? null;
+  const ended = ["Ended", "Canceled"].includes(t.catalogStatus);
+  put("screenActions", { id: uid(), action: kind === "unwatch" ? "unwatch" : "watch", title: t.id, season: ep.season, episode: ep.number });
+  let p = { lastWatchedAt: now };
+  if (kind === "watch" && (!t.furthest || cmpEp(ep, t.furthest) > 0)) {
+    const nx = eps.length ? after(ep) : null;
+    p = { ...p, furthest: ep, next: nx, status: nx ? (aired(nx) ? "watch_next" : "upcoming") : eps.length ? (ended ? "completed" : "caught_up") : t.status === "not_started" ? "watch_next" : t.status };
+    if (!nx && t.rewatching) p.rewatching = false;
+  } else if (kind === "resume") {
+    const nx = after(ep);
+    p = { ...p, furthest: ep, next: nx, rewatching: true, status: nx ? "watch_next" : t.status };
+  } else if (kind === "unwatch") {
+    p = {};
+    if (t.furthest && cmpEp(ep, t.furthest) === 0) p = { furthest: [...eps].reverse().find((y) => cmpEp(y, ep) < 0) ?? null, next: ep, status: "watch_next" };
+  }
+  if (!quiet) vibrate();
+  if (Object.keys(p).length) patch("screen", t.id, p);
+}
+/** Plusieurs épisodes vus d'un coup (saison entière, « vu jusqu'ici »). */
+function watchMany(t, list) {
+  const todo = list.filter((e) => aired(e) && !isSeen(t, e));
+  if (!todo.length) return;
+  for (const e of todo.slice(0, -1)) put("screenActions", { id: uid(), action: "watch", title: t.id, season: e.season, episode: e.number });
+  epAct(t, todo[todo.length - 1], "watch");
+}
+function seasonAll(t, s) {
+  if (t) watchMany(t, epsOf(t).filter((e) => e.season === s));
+}
+function episodeSheet(t, s, n) {
+  if (!t) return;
+  const e = epsOf(t).find((x) => x.season === Number(s) && x.number === Number(n));
+  if (!e) return;
+  const seen = isSeen(t, e);
+  const before = epsOf(t).filter((x) => cmpEp(x, e) <= 0 && aired(x) && !isSeen(t, x)).length;
+  const b = (k, label, cls = "") => `<button type="button" class="btn wide ${cls}" data-act2="ep" data-k="${k}" data-t="${t.id}" data-s="${e.season}" data-n="${e.number}">${label}</button>`;
+  const body = !aired(e)
+    ? `<p class="muted">Pas encore sorti${e.aired_at ? ` : prévu ${esc(fmtShort(e.aired_at.slice(0, 10)))}` : ""}.</p>`
+    : seen
+      ? `<p class="muted">Déjà vu.</p>
+         ${b("rewatch", "↻ Revu (je viens de le revoir)")}
+         ${b("resume", "▶ Reprendre la série ici", "soft")}
+         <p class="fine">« Reprendre ici » : les épisodes suivants redeviennent à voir, pour resuivre la série.</p>
+         ${b("unwatch", "✕ Pas vu, finalement", "danger-soft")}`
+      : `${b("watch", "✓ Vu")}${before > 1 ? b("upto", `✓ Vu, avec les ${before - 1} d’avant`, "soft") : ""}`;
+  openSheet(`${epCode(e)}${e.title ? ` · ${esc(e.title)}` : ""}`, `<p class="muted small">${esc(t.title)}</p>${body}`);
+}
+function movieSheet(t) {
+  if (!t) return;
+  const seen = t.status === "watched";
+  const where = t.where?.streaming?.length ? `<p class="muted">▶ ${esc(t.where.streaming.join(", "))}</p>` : "";
+  const b = (k, label, cls = "") => `<button type="button" class="btn wide ${cls}" data-act2="movie" data-k="${k}" data-t="${t.id}">${label}</button>`;
+  openSheet(
+    esc(t.title),
+    `<div class="sh-head">${posterHtml(t, "sh-img")}<div class="sh-info"><span class="tag">${esc(ST_LABEL[t.status] ?? t.status)}</span>${t.year ? `<p>${t.year}</p>` : ""}${where}</div></div>
+     ${t.overview ? `<p class="sh-over">${esc(t.overview)}</p>` : ""}
+     ${seen ? b("watch", "↻ Revu ce soir") + b("unwatch", "✕ Pas vu, finalement", "danger-soft") : b("watch", "✓ Vu")}`,
+  );
+}
+function movieAct(t, kind) {
+  if (!t) return;
+  vibrate();
+  put("screenActions", { id: uid(), action: kind, title: t.id });
+  patch("screen", t.id, kind === "watch" ? { status: "watched", lastWatchedAt: new Date().toISOString() } : { status: "to_watch" });
+}
+
+// ---------- Plus ----------
+function viewPlus() {
+  if (N.more === "journal") return viewJournal();
+  if (N.more === "projets") return viewProjects();
+  const t = today();
+  const pages = coll("journal").length;
+  const mins = coll("dayLogs").filter((l) => l.date === t).reduce((s, l) => s + (l.minutes || 0), 0);
+  const projects = coll("projects").filter((p) => !p.archived).length;
+  const due = coll("maintenance").filter((m) => (m.last ? addMonths(m.last, m.everyMonths || 1) : t) <= t).length;
+  const tile = (id, icon, name, c, sub) => `<button class="tile" data-act="more" data-id="${id}" style="--c:${pop(c)}"><span class="ti">${icon}</span><span class="tn">${name}</span><small>${sub}</small></button>`;
+  return {
+    title: "Plus",
+    script: "tout le reste",
+    body: `<div class="tiles">
+        ${tile("journal", "📖", "Journal", 2, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page")}
+        ${tile("journee", "⏱️", "Ma journée", 4, mins ? `${fmtMin(mins)} aujourd’hui` : "noter mes activités")}
+        ${tile("projets", "✦", "Projets", 1, projects ? `${projects} en cours` : "& moodboards")}
+        ${tile("appart", "🏠", "Appart", 6, due ? `${due} entretien${due > 1 ? "s" : ""} à faire` : "entretien")}
+      </div>
+      ${section(
+        "Ce téléphone",
+        `<p class="muted">Synchronisé avec Bujo sur l’ordinateur, chiffré. Contacts, argent et papiers restent sur l’ordinateur.</p>
+         <button class="btn wide" data-act="more" data-id="sync">↻ Synchroniser maintenant</button>
+         <button class="btn wide danger-soft" data-act="more" data-id="logout">Déconnecter ce téléphone</button>`,
+        "c3",
+      )}`,
+  };
+}
+
 // ---------- Journal & ma journée ----------
 function viewJournal() {
   const seg = `<div class="seg"><button class="${N.jtab === "journee" ? "on" : ""}" data-act="jtab" data-id="journee">Ma journée</button><button class="${N.jtab === "journal" ? "on" : ""}" data-act="jtab" data-id="journal">Journal</button></div>`;
   if (N.jtab === "journal") {
     const entries = [...coll("journal")].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
     return {
+      back: true,
       title: "Journal",
       script: "mes pages",
       body: `${seg}
@@ -646,6 +880,7 @@ function viewJournal() {
   const total = logs.reduce((s, l) => s + (l.minutes || 0), 0);
   const rest = logs.filter((l) => l.tag === "repos").reduce((s, l) => s + (l.minutes || 0), 0);
   return {
+    back: true,
     title: "Ma journée",
     script: "ce que j’ai fait",
     body: `${seg}
@@ -656,7 +891,7 @@ function viewJournal() {
           logs
             .map((l) => {
               const tg = tagOf(l.tag);
-              return `<li class="row log" data-act="log" data-id="${l.id}" style="--c:${pop(tg.pop)}"><span class="lt">${esc(tg.icon)}</span><span class="grow">${esc(l.text || tg.label)}<small class="muted block">${esc(tg.label)}</small></span><span class="pill soft">${fmtMin(l.minutes || 0)}</span></li>`;
+              return `<li class="row log" data-act="log" data-id="${l.id}" style="--c:${pop(tg.pop)}"><span class="lt">${esc(tg.icon)}</span><span class="grow">${esc(l.text || tg.label)}<small class="muted d-block">${esc(tg.label)}</small></span><span class="pill soft">${fmtMin(l.minutes || 0)}</span></li>`;
             })
             .join("") || `<li class="empty">Notez ce que vous avez fait, même les pauses : tout compte.</li>`
         }</ul>
@@ -674,13 +909,14 @@ function viewProjects() {
       .map((m) => ({ m, due: m.last ? addMonths(m.last, m.everyMonths || 1) : t }))
       .sort((a, b) => a.due.localeCompare(b.due));
     return {
+      back: true,
       title: "Appart",
       script: "entretien",
       body: `${seg}<ul class="rows card">${
         items
           .map(
             ({ m, due }) =>
-              `<li class="row"><span class="grow" data-act="maint" data-id="${m.id}">${esc(m.title)}<small class="block ${due < t ? "late" : "muted"}">tous les ${m.everyMonths || 1} mois · ${due <= t ? (m.last ? "à faire " + relDays(due) : "à faire") : "prochain " + relDays(due)}</small></span><button class="pill" data-act="maintdone" data-id="${m.id}">Fait ✓</button></li>`,
+              `<li class="row"><span class="grow" data-act="maint" data-id="${m.id}">${esc(m.title)}<small class="d-block ${due < t ? "late" : "muted"}">tous les ${m.everyMonths || 1} mois · ${due <= t ? (m.last ? "à faire " + relDays(due) : "à faire") : "prochain " + relDays(due)}</small></span><button class="pill" data-act="maintdone" data-id="${m.id}">Fait ✓</button></li>`,
           )
           .join("") || `<li class="empty">Aucun entretien noté.</li>`
       }</ul>`,
@@ -702,6 +938,7 @@ function viewProjects() {
   const active = all.filter((x) => !x.archived);
   const archived = all.filter((x) => x.archived);
   return {
+    back: true,
     title: "Projets",
     script: "& moodboards",
     body: `${seg}<div class="projects">${active.map(card).join("") || `<p class="empty">Aucun projet pour l’instant. Créez-en dans Bujo.</p>`}</div>
@@ -965,6 +1202,15 @@ $sheet.addEventListener("click", (e) => {
     closeSheet();
     return flyAway("seen", () => decideCard("seen", r));
   }
+  if (el.dataset.act2 === "ep" || el.dataset.act2 === "movie") {
+    const t = find("screen", el.dataset.t);
+    const k = el.dataset.k;
+    closeSheet();
+    if (el.dataset.act2 === "movie") return movieAct(t, k);
+    const e = { season: Number(el.dataset.s), number: Number(el.dataset.n) };
+    if (k === "upto") return watchMany(t, epsOf(t).filter((x) => cmpEp(x, e) <= 0));
+    return epAct(t, e, k);
+  }
   if (el.dataset.act2 === "sync") {
     closeSheet();
     sync();
@@ -980,9 +1226,42 @@ $app.addEventListener("click", (e) => {
   const t = today();
   switch (act) {
     case "tab":
-      return go({ tab: id, list: id === "listes" && N.tab === "listes" ? null : N.list, project: id === "projets" && N.tab === "projets" ? null : N.project, editing: false });
+      // Toucher l'onglet où l'on est déjà : on remonte à sa page principale.
+      if (id === N.tab) return go(id === "listes" ? { list: null, editing: false } : id === "ecrans" ? { show: null, q: "" } : id === "plus" ? { more: null, project: null } : {});
+      return go({ tab: id, editing: false });
     case "back":
-      return N.tab === "listes" ? go({ list: null, editing: false }) : go({ project: null });
+      if (N.tab === "listes") return go({ list: null, editing: false });
+      if (N.tab === "ecrans") return go({ show: null });
+      return N.project ? go({ project: null }) : go({ more: null });
+    case "esearch":
+      return;
+    case "eclear":
+      return go({ q: "" });
+    case "openshow-tab":
+      return go({ tab: "ecrans", show: id, season: null });
+    case "goto-ecrans":
+      return go({ tab: "ecrans", etab: id, show: null });
+    case "more":
+      if (id === "journal" || id === "journee") return go({ more: "journal", jtab: id });
+      if (id === "projets" || id === "appart") return go({ more: "projets", ptab: id, project: null });
+      if (id === "sync") return sync();
+      if (id === "logout") return confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.") && forgetAll();
+      return;
+    case "etab":
+      if (id === "soiree") (SO.started = false), (SO.round = 1);
+      return go({ etab: id, show: null });
+    case "openshow":
+      return go({ show: id, season: null });
+    case "season":
+      N.season = Number(id);
+      saveNav();
+      return render();
+    case "ep":
+      return episodeSheet(find("screen", N.show), el.dataset.s, el.dataset.n);
+    case "seasonall":
+      return seasonAll(find("screen", N.show), Number(id));
+    case "movie":
+      return movieSheet(find("screen", id));
     case "menu":
       return menuSheet();
     case "sync":
@@ -1017,8 +1296,7 @@ $app.addEventListener("click", (e) => {
       const t = find("screen", id);
       if (!t?.next) return;
       vibrate();
-      put("screenActions", { id: uid(), action: "watch", title: t.id, season: t.next.season, episode: t.next.number });
-      return patch("screen", id, { furthest: { season: t.next.season, number: t.next.number }, next: null, lastWatchedAt: new Date().toISOString() });
+      return epAct(t, { season: t.next.season, number: t.next.number }, "watch");
     }
     case "maintdone":
       vibrate();
@@ -1092,10 +1370,12 @@ $app.addEventListener("click", (e) => {
       const w = find("listItems", SO.winner);
       const l = w && find("lists", w.listId);
       if (w && l) patch("listItems", w.id, { status: finalOf(l), doneAt: today() });
-      return go({ list: null });
+      SO.round = 1;
+      soireeStart();
+      return render();
     }
     case "swipe":
-      return flyAway(id, () => (N.list === "@soiree" ? soireeChoose(id === "yes") : decideCard(id)));
+      return flyAway(id, () => (isSoiree() ? soireeChoose(id === "yes") : decideCard(id)));
     case "seen":
       return seenSheet();
     case "edit":
@@ -1157,6 +1437,12 @@ $app.addEventListener("click", (e) => {
       if (p) put("projects", { ...p, steps: p.steps.filter((x) => x.id !== id) });
       return;
     }
+  }
+});
+$app.addEventListener("input", (e) => {
+  if (e.target.dataset.act === "esearch") {
+    N.q = e.target.value;
+    render();
   }
 });
 $app.addEventListener("change", (e) => {
