@@ -410,3 +410,7 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .ec-add { margin-top: 10px; padding-top: 10px; border-top: 1.5px dashed color-mix(in srgb, var(--ink) 12%, transparent); }
 .ec-add p { margin: 0 0 6px; }
 .ec-addb { display: flex; gap: 8px; flex-wrap: wrap; }
+.board-add { display: flex; gap: 8px; }
+.board-add .btn { flex: 1; margin-top: 0; cursor: pointer; }
+.collage .pin-wait { display: grid; place-items: center; gap: 4px; aspect-ratio: 3 / 4; padding: 12px; text-align: center; color: var(--muted); background: repeating-linear-gradient(45deg, color-mix(in srgb, #e60023 10%, #fffdf8) 0 12px, #fffdf8 12px 24px); }
+.collage .pin-wait span { font-size: 30px; }

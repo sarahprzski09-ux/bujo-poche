@@ -979,7 +979,7 @@ function viewProjects() {
     const steps = pr.steps ?? [];
     const done = steps.filter((s) => s.done).length;
     return `<button class="p-card" data-act="project" data-id="${pr.id}" style="--c:${pop(pr.pop)}">
-      <span class="p-imgs">${img.map((b) => (image(b.src) ? `<img src="${image(b.src)}" alt="" />` : `<i></i>`)).join("") || `<em>✦</em>`}</span>
+      <span class="p-imgs">${img.map((b) => (boardPic(b.src) ? `<img src="${boardPic(b.src)}" alt="" />` : `<i></i>`)).join("") || `<em>✦</em>`}</span>
       <span class="p-txt"><b>${esc(pr.name)}</b><small>${pr.kind === "piece" ? "Pièce" : pr.kind === "creatif" ? "Projet créatif" : "Projet"}${steps.length ? ` · ${done}/${steps.length} étapes` : ""}</small>
       ${steps.length ? `<span class="bar-p"><span style="width:${Math.round((100 * done) / steps.length)}%"></span></span>` : ""}</span></button>`;
   };
@@ -993,6 +993,65 @@ function viewProjects() {
       ${archived.length ? `<details class="basket"><summary>Archivés · ${archived.length}</summary><div class="projects">${archived.map(card).join("")}</div></details>` : ""}`,
   };
 }
+// ---------- Moodboard : épingles Pinterest et photos ajoutées depuis le téléphone ----------
+const PIN_FIND = /https?:\/\/(?:[a-z0-9-]+\.)*(?:pinterest\.[a-z]{2,3}(?:\.[a-z]{2})?|pin\.it)\/\S+/i;
+const pinLink = (text) => String(text ?? "").match(PIN_FIND)?.[0] ?? null;
+/** Image d'un élément du tableau : référence chiffrée, photo du téléphone (data URL), ou épingle en attente. */
+const boardPic = (src) => (src?.startsWith("data:image/") ? src : image(src));
+/** Place libre sous les éléments existants (le tableau de l'ordinateur), un peu de travers. */
+function boardSpot(p) {
+  const items = p.board ?? [];
+  const bottom = items.length ? Math.max(...items.map((b) => (b.y ?? 0) + (b.h ?? 0))) : 0;
+  return { x: 40 + Math.round(Math.random() * 420), y: bottom + 30, z: (items.length ? Math.max(...items.map((b) => b.z ?? 0)) : 0) + 1, rot: Math.round(Math.random() * 6 - 3) };
+}
+function addToBoard(p, item) {
+  vibrate();
+  put("projects", { ...p, board: [...(p.board ?? []), { id: uid(), type: "image", w: 240, frame: "polaroid", ...boardSpot(p), ...item }] });
+}
+function pinSheet(p) {
+  openSheet(
+    "📌 Épingle Pinterest",
+    `${fld("Lien de l’épingle", `<input name="url" type="url" inputmode="url" placeholder="https://pin.it/…" required autofocus />`)}
+     <p class="fine">Dans Pinterest : Partager → Copier le lien, puis collez-le ici. L’image arrive à la synchro suivante, quand Bujo est ouvert sur l’ordinateur.</p>`,
+    {
+      submitLabel: "Ajouter",
+      submit: (f) => {
+        const l = pinLink(f.url);
+        if (!l) return alert("Ce n’est pas un lien d’épingle Pinterest (pin.it/… ou pinterest.fr/pin/…)."), false;
+        addToBoard(p, { h: 320, src: `pin:${l}` });
+      },
+    },
+  );
+}
+/** Photo de la galerie ou de l'appareil photo, réduite (JPEG ~1000 px) avant d'être ajoutée. */
+async function photoToBoard(p, file) {
+  // Lu en data URL (la page n'autorise que « data: » pour les images).
+  const url = await new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => res("");
+    r.readAsDataURL(file);
+  });
+  try {
+    const img = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = url;
+    });
+    const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext("2d");
+    g.fillStyle = "#fffaf3";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    addToBoard(p, { h: Math.round((240 * c.height) / c.width), src: c.toDataURL("image/jpeg", 0.8) });
+  } catch {
+    alert("Cette image ne s’ouvre pas.");
+  }
+}
 function viewProject(p) {
   const board = [...(p.board ?? [])].sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
   const steps = p.steps ?? [];
@@ -1001,12 +1060,18 @@ function viewProject(p) {
     title: p.name,
     script: p.kind === "piece" ? "pièce" : p.kind === "creatif" ? "projet créatif" : "projet",
     body: `
+      <div class="board-add">
+        <button class="btn" data-act="addpin">📌 Épingle</button>
+        <label class="btn">📷 Photo<input type="file" accept="image/*" data-act="addphoto" hidden /></label>
+      </div>
       ${
         board.length
           ? `<section class="collage">${board
               .map((b, i) =>
                 b.type === "image"
-                  ? `<figure style="--r:${b.rot ?? (i % 2 ? 2 : -2)}deg">${image(b.src) ? `<img src="${image(b.src)}" alt="" loading="lazy" />` : `<span class="ph"></span>`}</figure>`
+                  ? b.src?.startsWith("pin:")
+                    ? `<figure class="pin-wait" style="--r:${b.rot ?? 0}deg"><span>📌</span><small>Épingle en attente de l’ordinateur</small></figure>`
+                    : `<figure style="--r:${b.rot ?? (i % 2 ? 2 : -2)}deg">${boardPic(b.src) ? `<img src="${boardPic(b.src)}" alt="" loading="lazy" />` : `<span class="ph"></span>`}</figure>`
                   : b.type === "sticker"
                     ? `<figure class="sticker" style="--r:${b.rot ?? 0}deg">${
                         b.sticker?.startsWith("emoji:")
@@ -1297,6 +1362,10 @@ $app.addEventListener("click", (e) => {
       put("listItems", { id: uid(), listId: l.id, text, status: statusesOf(l)[0], order: Date.now() });
       return render();
     }
+    case "addpin":
+      return pinSheet(find("projects", N.project));
+    case "addphoto":
+      return;
     case "eclear":
       return go({ q: "" });
     case "openshow-tab":
@@ -1518,6 +1587,13 @@ $app.addEventListener("input", (e) => {
   }
 });
 $app.addEventListener("change", (e) => {
+  if (e.target.dataset.act === "addphoto") {
+    const p = find("projects", N.project);
+    const f = e.target.files?.[0];
+    if (p && f) photoToBoard(p, f);
+    e.target.value = "";
+    return;
+  }
   if (e.target.dataset.act === "pnotes") {
     const p = find("projects", N.project);
     if (p && p.notes !== e.target.value) put("projects", { ...p, notes: e.target.value });
