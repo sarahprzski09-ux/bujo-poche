@@ -73,7 +73,11 @@ function eventsBetween(from, to) {
   const out = [];
   const off = new Set(coll("dayMarks").filter(workOff).map((m) => m.date));
   for (const ev of coll("events")) for (const date of occurrences(ev, from, to)) if (!(ev.kind === "travail" && off.has(date))) out.push({ date, ev });
-  return out.sort((a, b) => a.date.localeCompare(b.date) || (a.ev.start ?? "").localeCompare(b.ev.start ?? ""));
+  const mins = (t) => {
+    const m = String(t ?? "").match(/^(\d{1,2})\s*[:h]\s*(\d{0,2})/);
+    return m ? Number(m[1]) * 60 + Number(m[2] || 0) : -1;
+  };
+  return out.sort((a, b) => a.date.localeCompare(b.date) || mins(a.ev.start) - mins(b.ev.start));
 }
 const evIcon = (ev) => (ev.kind === "anniversaire" ? "🎂" : ev.kind === "evenement" ? "✦" : ev.kind === "rappel" ? "🔔" : "") + domainIcons(ev.domains);
 /** Couleur et motif d'un rendez-vous (style CSS). */
@@ -998,15 +1002,16 @@ const PIN_FIND = /https?:\/\/(?:[a-z0-9-]+\.)*(?:pinterest\.[a-z]{2,3}(?:\.[a-z]
 const pinLink = (text) => String(text ?? "").match(PIN_FIND)?.[0] ?? null;
 /** Image d'un élément du tableau : référence chiffrée, photo du téléphone (data URL), ou épingle en attente. */
 const boardPic = (src) => (src?.startsWith("data:image/") ? src : image(src));
-/** Place libre sous les éléments existants (le tableau de l'ordinateur), un peu de travers. */
+/** En haut à gauche du tableau de l'ordinateur (visible sans faire défiler), par-dessus le reste, un peu de travers. */
 function boardSpot(p) {
   const items = p.board ?? [];
-  const bottom = items.length ? Math.max(...items.map((b) => (b.y ?? 0) + (b.h ?? 0))) : 0;
-  return { x: 40 + Math.round(Math.random() * 420), y: bottom + 30, z: (items.length ? Math.max(...items.map((b) => b.z ?? 0)) : 0) + 1, rot: Math.round(Math.random() * 6 - 3) };
+  return { x: 30 + Math.round(Math.random() * 360), y: 30 + Math.round(Math.random() * 160), z: (items.length ? Math.max(...items.map((b) => b.z ?? 0)) : 0) + 1, rot: Math.round(Math.random() * 6 - 3) };
 }
 function addToBoard(p, item) {
   vibrate();
   put("projects", { ...p, board: [...(p.board ?? []), { id: uid(), type: "image", w: 240, frame: "polaroid", ...boardSpot(p), ...item }] });
+  document.querySelector(".collage")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  toast(item.src?.startsWith("pin:") ? "📌 Épingle ajoutée en haut du tableau : l’image arrive à la synchro de l’ordinateur" : "📷 Photo ajoutée en haut du tableau");
 }
 function pinSheet(p) {
   openSheet(
@@ -1052,8 +1057,19 @@ async function photoToBoard(p, file) {
     alert("Cette image ne s’ouvre pas.");
   }
 }
+/** Petit message en bas de l'écran. */
+function toast(msg) {
+  document.querySelector(".toast")?.remove();
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = msg;
+  document.body.append(t);
+  setTimeout(() => t.remove(), 3200);
+}
 function viewProject(p) {
-  const board = [...(p.board ?? [])].sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  // Les derniers ajouts d'abord (épingles en attente, photos du téléphone, puis le reste du plus récent au plus ancien).
+  const fresh = (b) => (b.src?.startsWith("pin:") || b.src?.startsWith("data:") ? 1 : 0);
+  const board = [...(p.board ?? [])].sort((a, b) => fresh(b) - fresh(a) || (b.z ?? 0) - (a.z ?? 0));
   const steps = p.steps ?? [];
   return {
     back: true,

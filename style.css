@@ -414,3 +414,5 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .board-add .btn { flex: 1; margin-top: 0; cursor: pointer; }
 .collage .pin-wait { display: grid; place-items: center; gap: 4px; aspect-ratio: 3 / 4; padding: 12px; text-align: center; color: var(--muted); background: repeating-linear-gradient(45deg, color-mix(in srgb, #e60023 10%, #fffdf8) 0 12px, #fffdf8 12px 24px); }
 .collage .pin-wait span { font-size: 30px; }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 30; padding: 12px 16px; border-radius: 18px; background: var(--ink); color: var(--surface); font-size: 14px; font-weight: 600; text-align: center; box-shadow: 0 14px 30px -14px rgba(0, 0, 0, .6); animation: toastin .25s ease-out; }
+@keyframes toastin { from { opacity: 0; transform: translateY(10px); } }
