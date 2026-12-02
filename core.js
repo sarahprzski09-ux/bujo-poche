@@ -12,7 +12,7 @@ export const ITERATIONS = 600000;
 const TOMBSTONE_DAYS = 60;
 
 /** Rubriques partagées avec le téléphone (ni contacts, ni argent, ni papiers & santé). */
-export const COLLS = ["todos", "events", "listGroups", "lists", "listItems", "journal", "dayLogs", "projects", "maintenance", "deck", "dayMarks", "screen", "screenActions"];
+export const COLLS = ["todos", "events", "listGroups", "lists", "listItems", "journal", "dayLogs", "projects", "maintenance", "deck", "dayMarks", "screen", "screenActions", "warranties"];
 
 const te = new TextEncoder();
 const td = new TextDecoder();

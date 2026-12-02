@@ -105,7 +105,7 @@ const tags = () => S.data?.tags ?? [];
 const tagOf = (key) => tags().find((t) => t.key === key) ?? { key, label: key, icon: "📌", pop: 6 };
 
 // ---------- Navigation (gardée sur le téléphone) ----------
-const N = { tab: "jour", list: null, project: null, jtab: "journee", ptab: "projets", more: null, etab: "suivre", show: null, season: null, q: "", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
+const N = { tab: "jour", list: null, project: null, jtab: "journee", ptab: "projets", more: null, rmonth: null, etab: "suivre", show: null, season: null, q: "", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
 N.jday = today();
 N.aday = today();
 N.month = today().slice(0, 7);
@@ -239,6 +239,7 @@ function viewToday() {
         "c5",
       )}
       ${upNextHtml()}
+      ${consumedHtml()}
       ${section(
         "Humeur du jour",
         `<div class="moods">${MOODS.map((m, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}">${m}</button>`).reverse().join("")}</div>
@@ -359,14 +360,15 @@ function viewLists() {
     const blocks = groups
       .map((g) => {
         const ls = lists.filter((l) => l.groupId === g.id);
-        return ls.length ? `<section class="group"><h2 style="--c:${pop(g.pop)}">${esc(g.name)}</h2><div class="tiles">${tiles(ls, g)}</div></section>` : "";
+        return `<section class="group"><h2 style="--c:${pop(g.pop)}" data-act="group" data-id="${g.id}">${esc(g.name)} <small class="g-edit">✎</small></h2>${ls.length ? `<div class="tiles">${tiles(ls, g)}</div>` : `<p class="muted small">Groupe vide.</p>`}</section>`;
       })
       .join("");
     const discoverTile = toSort ? `<button class="discover-tile" data-act="goto-ecrans" data-id="decouvrir"><span>✨</span><b>Découvrir</b><small>${toSort} suggestion${toSort > 1 ? "s" : ""} à trier</small></button>` : "";
     return {
       title: "Listes",
       script: "à cocher, à voir, à lire",
-      body: discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant. Créez-en dans Bujo (Listes), elles arriveront ici.</p>`,
+      body: discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant : touchez + pour en créer une.</p>`,
+      foot: `<button class="fab" data-act="newlist" aria-label="Nouvelle liste">+</button>`,
     };
   }
   const items = coll("listItems").filter((i) => i.listId === list.id);
@@ -378,7 +380,7 @@ function viewLists() {
   return {
     back: true,
     title: `${list.icon} ${list.name}`,
-    bar: `<button class="edit ${N.editing ? "on" : ""}" data-act="edit">${N.editing ? "Terminé" : "Modifier"}</button>`,
+    bar: `<button class="edit ${N.editing ? "on" : ""}" data-act="edit">${N.editing ? "Terminé" : "Modifier"}</button><button class="edit" data-act="editlist" aria-label="Réglages de la liste">⚙︎ Liste</button>`,
     cls: "with-add",
     body: `
       <ul class="rows card">${todo.map(row).join("") || `<li class="empty">Rien à faire ici 🎉</li>`}</ul>
@@ -415,6 +417,7 @@ function viewGallery(list, items) {
   return {
     back: true,
     title: `${list.icon} ${list.name}`,
+    bar: `<button class="edit" data-act="editlist" aria-label="Réglages de la liste">⚙︎ Liste</button>`,
     body: `
       <div class="filters"><button class="${!f ? "on" : ""}" data-act="gfilter" data-id="">Tout · ${kept.length}</button>${st
         .map((s) => `<button class="${f === s ? "on" : ""}" data-act="gfilter" data-id="${esc(s)}">${esc(s)} · ${kept.filter((i) => (i.status || st[0]) === s).length}</button>`)
@@ -762,7 +765,7 @@ function viewShow(t) {
       <span class="tag">${esc(ST_LABEL[t.status] ?? t.status)}</span>${t.rewatching ? ` <span class="tag soft">↻ revisionnage</span>` : ""}
       <p>${t.furthest ? `Vu jusqu’à <b>${esc(epCode(t.furthest))}</b>` : "Pas encore commencée"}</p>${where}
       ${t.next && aired(t.next) ? `<button class="pill" data-act="epseen" data-id="${t.id}">✓ ${esc(epCode(t.next))} vu</button>` : ""}
-    </div></div>`;
+    </div></div>${showActs(t)}`;
   let body;
   if (!eps.length) {
     body = `<p class="empty">⏳ Épisodes demandés à l’ordinateur.<br /><small>Ils arrivent en une minute ou deux si Bujo est ouvert sur l’ordinateur, sinon à sa prochaine ouverture. Touchez « à jour » en haut pour vérifier.</small></p>`;
@@ -859,6 +862,7 @@ function movieSheet(t) {
   openSheet(
     esc(t.title),
     `<div class="sh-head">${posterHtml(t, "sh-img")}<div class="sh-info"><span class="tag">${esc(ST_LABEL[t.status] ?? t.status)}</span>${t.year ? `<p>${t.year}</p>` : ""}${where}</div></div>
+     ${showActs(t, "data-act2")}
      ${t.overview ? `<p class="sh-over">${esc(t.overview)}</p>` : ""}
      ${seen ? b("watch", "↻ Revu ce soir") + b("unwatch", "✕ Pas vu, finalement", "danger-soft") : b("watch", "✓ Vu")}`,
   );
@@ -874,6 +878,7 @@ function movieAct(t, kind) {
 function viewPlus() {
   if (N.more === "journal") return viewJournal();
   if (N.more === "projets") return viewProjects();
+  if (N.more === "mois") return viewMonth();
   const t = today();
   const pages = coll("journal").length;
   const mins = coll("dayLogs").filter((l) => l.date === t).reduce((s, l) => s + (l.minutes || 0), 0);
@@ -887,7 +892,8 @@ function viewPlus() {
         ${tile("journal", "📖", "Journal", 2, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page")}
         ${tile("journee", "⏱️", "Ma journée", 4, mins ? `${fmtMin(mins)} aujourd’hui` : "noter mes activités")}
         ${tile("projets", "✦", "Projets", 1, projects ? `${projects} en cours` : "& moodboards")}
-        ${tile("appart", "🏠", "Appart", 6, due ? `${due} entretien${due > 1 ? "s" : ""} à faire` : "entretien")}
+        ${tile("appart", "🏠", "Appart", 6, due ? `${due} entretien${due > 1 ? "s" : ""} à faire` : "entretien & garanties")}
+        ${tile("mois", "📊", "Mon mois", 5, "récap & statistiques")}
       </div>
       ${section(
         "Ce téléphone",
@@ -974,8 +980,8 @@ function viewProjects() {
               `<li class="row"><span class="grow" data-act="maint" data-id="${m.id}">${esc(m.title)}<small class="d-block ${due < t ? "late" : "muted"}">tous les ${m.everyMonths || 1} mois · ${due <= t ? (m.last ? "à faire " + relDays(due) : "à faire") : "prochain " + relDays(due)}</small></span><button class="pill" data-act="maintdone" data-id="${m.id}">Fait ✓</button></li>`,
           )
           .join("") || `<li class="empty">Aucun entretien noté.</li>`
-      }</ul>`,
-      foot: `<button class="fab" data-act="newmaint" aria-label="Ajouter">+</button>`,
+      }</ul>${appartExtras()}`,
+      foot: `<button class="fab" data-act="newmaint" aria-label="Ajouter un entretien">+</button>`,
     };
   }
   const p = find("projects", N.project);
@@ -996,8 +1002,9 @@ function viewProjects() {
     back: true,
     title: "Projets",
     script: "& moodboards",
-    body: `${seg}<div class="projects">${active.map(card).join("") || `<p class="empty">Aucun projet pour l’instant. Créez-en dans Bujo.</p>`}</div>
-      ${archived.length ? `<details class="basket"><summary>Archivés · ${archived.length}</summary><div class="projects">${archived.map(card).join("")}</div></details>` : ""}`,
+    body: `${seg}<div class="projects">${active.map(card).join("") || `<p class="empty">Aucun projet pour l’instant : touchez + pour en créer un.</p>`}</div>
+      ${archived.length ? `<details class="basket"><summary>Projets terminés · ${archived.length}</summary><div class="projects">${archived.map(card).join("")}</div></details>` : ""}`,
+    foot: `<button class="fab" data-act="newproject" aria-label="Nouveau projet">+</button>`,
   };
 }
 // ---------- Moodboard : épingles Pinterest et photos ajoutées depuis le téléphone ----------
@@ -1078,10 +1085,12 @@ function viewProject(p) {
     back: true,
     title: p.name,
     script: p.kind === "piece" ? "pièce" : p.kind === "creatif" ? "projet créatif" : "projet",
+    bar: `<button class="edit" data-act="editproject">Modifier</button>`,
     body: `
       <div class="board-add">
         <button class="btn" data-act="addpin">📌 Épingle</button>
         <label class="btn">📷 Photo<input type="file" accept="image/*" data-act="addphoto" hidden /></label>
+        <button class="btn" data-act="boardnote">📝 Note</button>
       </div>
       ${
         board.length
@@ -1109,6 +1118,275 @@ function viewProject(p) {
         "c1",
       )}
       ${section("Notes", `<textarea class="notes" data-k="pnotes" data-act="pnotes" rows="6" placeholder="Idées, mesures, liens…">${esc(p.notes ?? "")}</textarea>`, "c3")}`,
+  };
+}
+
+// ---------- Écrans : favori, j'aime / pas aimé, plus tard, abandonner ----------
+const itemOfTitle = (t) => coll("listItems").find((i) => i.bingers === t.id);
+/** Boutons d'avis et de suivi (attr : data-act sur la page, data-act2 dans une fenêtre). */
+function showActs(t, attr = "data-act") {
+  const it = itemOfTitle(t);
+  const r = it?.reaction;
+  const b = (k, label, on, cls = "") => `<button type="button" class="sa ${on ? "on" : ""} ${cls}" ${attr}="showact" data-id="${k}" data-t="${t.id}">${label}</button>`;
+  const stopped = t.status === "stopped";
+  return `<div class="sh-acts">${b("fav", "★ Favori", !!t.favorite || r === "fav")}${b("like", "♥ J’aime", r === "like" || r === "fav")}${b("dislike", "👎 Pas aimé", r === "dislike")}${
+    t.kind === "show" ? b("later", "🕒 Plus tard", t.status === "watch_later") + b("stop", stopped ? "▶ Reprendre" : "✋ Abandonner", stopped, stopped ? "" : "warn") : ""
+  }</div>`;
+}
+function showAct(t, k) {
+  if (!t) return;
+  const it = itemOfTitle(t);
+  const q = (a) => put("screenActions", { id: uid(), title: t.id, ...a });
+  vibrate();
+  if (k === "fav") {
+    const on = !(t.favorite || it?.reaction === "fav");
+    q({ action: "favorite", value: on });
+    patch("screen", t.id, { favorite: on || undefined });
+    if (it) patch("listItems", it.id, { reaction: on ? "fav" : "like" });
+  } else if (k === "like" || k === "dislike") {
+    if (!it) return toast("Pas encore de carte dans vos listes pour ce titre : réessayez après la synchro de l’ordinateur.");
+    const cur = it.reaction === "fav" ? "like" : it.reaction;
+    const next = cur === k ? undefined : k;
+    if (it.reaction === "fav" || t.favorite) (q({ action: "favorite", value: false }), patch("screen", t.id, { favorite: undefined }));
+    patch("listItems", it.id, { reaction: next });
+  } else if (k === "later") {
+    const on = t.status !== "watch_later";
+    q({ action: "for_later", value: on });
+    patch("screen", t.id, { status: on ? "watch_later" : t.next ? "watch_next" : t.furthest ? "caught_up" : "not_started" });
+    toast(on ? "🕒 Rangée dans « Pour plus tard »" : "▶ De retour dans vos séries");
+  } else if (k === "stop") {
+    const on = t.status !== "stopped";
+    if (on && !confirm(`Abandonner « ${t.title} » ?`)) return;
+    q({ action: "stop", value: on });
+    patch("screen", t.id, { status: on ? "stopped" : t.next ? "watch_next" : t.furthest ? "caught_up" : "not_started" });
+    toast(on ? "✋ Série abandonnée (rangée dans « Abandonnées »)" : "▶ Série reprise");
+  }
+}
+
+// ---------- Projets : créer, modifier, archiver, supprimer ; note sur le tableau ----------
+const PROJECT_KINDS = [
+  ["piece", "🛋️ Pièce de chez moi"],
+  ["creatif", "🎨 Projet créatif"],
+  ["autre", "✦ Autre projet"],
+];
+function projectSheet(p) {
+  const isNew = !p;
+  p = p ?? { id: uid(), name: "", kind: N.ptab === "appart" ? "piece" : "creatif", pop: 1 + Math.floor(Math.random() * 6), steps: [], notes: "", board: [] };
+  openSheet(
+    isNew ? "Nouveau projet" : "Modifier le projet",
+    `${fld("Nom", `<input name="name" value="${esc(p.name)}" required ${isNew ? "autofocus" : ""} placeholder="ex. Coin lecture, pull en laine…" />`)}
+     ${fld("Type", radios("kind", PROJECT_KINDS, p.kind ?? "autre"))}
+     ${fld("Couleur", popRadios(p.pop ?? 1))}
+     ${isNew ? "" : `<label class="nowork"><input type="checkbox" name="archived" ${p.archived ? "checked" : ""} /> Projet terminé (rangé à part)</label>`}`,
+    {
+      submitLabel: isNew ? "Créer" : "Enregistrer",
+      submit: (f) => {
+        put("projects", { ...p, name: f.name.trim(), kind: f.kind || p.kind, pop: Number(f.pop) || p.pop, archived: f.archived ? true : undefined });
+        if (isNew) go({ project: p.id });
+      },
+      del: isNew
+        ? null
+        : () => {
+            remove("projects", p.id);
+            go({ project: null });
+          },
+    },
+  );
+}
+function noteSheet(p) {
+  openSheet("📝 Note sur le tableau", `${fld("Texte", `<textarea name="text" rows="4" required autofocus placeholder="Une idée, une couleur, une mesure…"></textarea>`)}${fld("Couleur", popRadios(3))}`, {
+    submitLabel: "Ajouter",
+    submit: (f) => {
+      if (!f.text.trim()) return false;
+      vibrate();
+      put("projects", { ...p, board: [...(p.board ?? []), { id: uid(), type: "note", text: f.text.trim(), pop: Number(f.pop) || 3, shape: "postit", w: 200, h: 160, ...boardSpot(p) }] });
+      toast("📝 Note ajoutée en haut du tableau");
+    },
+  });
+}
+
+// ---------- Listes et groupes : créer, modifier, supprimer ----------
+const SOURCES = [
+  ["", "Sans recherche"],
+  ["film", "🎬 Films"],
+  ["serie", "📺 Séries"],
+  ["livre", "📚 Livres"],
+  ["musique", "🎵 Musique"],
+  ["video", "▶ Vidéos & replays"],
+];
+function listSheet(l) {
+  const isNew = !l;
+  const groups = [...coll("listGroups")].sort(byOrder);
+  l = l ?? { id: uid(), name: "", icon: "📝", kind: "check", groupId: groups[0]?.id ?? "", order: Date.now() };
+  const n = coll("listItems").filter((i) => i.listId === l.id).length;
+  openSheet(
+    isNew ? "Nouvelle liste" : "Modifier la liste",
+    `<div class="two icon-name">${fld("Icône", `<input name="icon" value="${esc(l.icon)}" maxlength="8" />`)}${fld("Nom", `<input name="name" value="${esc(l.name)}" required ${isNew ? "autofocus" : ""} placeholder="ex. Courses, Cadeaux…" />`)}</div>
+     ${fld("Format", radios("kind", [["check", "☑ À cocher"], ["gallery", "🖼 Galerie (statuts, avis)"]], l.kind))}
+     ${fld("Type de galerie", `<select name="source">${SOURCES.map(([v, t]) => `<option value="${v}" ${(l.source ?? "") === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
+     ${fld("Groupe", `<select name="groupId">${groups.map((g) => `<option value="${g.id}" ${l.groupId === g.id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}<option value="@new" ${groups.length ? "" : "selected"}>+ Nouveau groupe…</option></select>`)}
+     ${fld("Nom du nouveau groupe", `<input name="newgroup" placeholder="seulement si « Nouveau groupe »" />`)}
+     ${!isNew && n ? `<p class="fine">Supprimer la liste retire aussi ses ${n} élément${n > 1 ? "s" : ""}.</p>` : ""}`,
+    {
+      submitLabel: isNew ? "Créer" : "Enregistrer",
+      submit: (f) => {
+        let gid = f.groupId;
+        if (gid === "@new" || !gid) {
+          const g = { id: uid(), name: f.newgroup.trim() || "Mes listes", pop: 1 + Math.floor(Math.random() * 6), order: Date.now() };
+          put("listGroups", g);
+          gid = g.id;
+        }
+        put("lists", { ...l, name: f.name.trim(), icon: f.icon.trim() || "📝", kind: f.kind || "check", source: f.kind === "gallery" ? f.source || undefined : undefined, groupId: gid });
+        if (isNew) go({ list: l.id });
+      },
+      del: isNew
+        ? null
+        : () => {
+            const ids = coll("listItems").filter((i) => i.listId === l.id).map((i) => i.id);
+            if (ids.length) remove("listItems", ids);
+            remove("lists", l.id);
+            go({ list: null, editing: false });
+          },
+    },
+  );
+}
+function groupSheet(g) {
+  const used = coll("lists").filter((l) => l.groupId === g.id).length;
+  openSheet(
+    "Groupe de listes",
+    `${fld("Nom", `<input name="name" value="${esc(g.name)}" required />`)}${fld("Couleur", popRadios(g.pop ?? 1))}${used ? `<p class="fine">Pour supprimer ce groupe, déplacez ou supprimez d’abord ses ${used} liste${used > 1 ? "s" : ""}.</p>` : ""}`,
+    {
+      submit: (f) => put("listGroups", { ...g, name: f.name.trim(), pop: Number(f.pop) || g.pop }),
+      del: used ? null : () => remove("listGroups", g.id),
+    },
+  );
+}
+
+// ---------- Appart : idées d'entretien et garanties ----------
+const warrantyEnd = (w) => (w.bought ? addMonths(w.bought, Math.round((Number(w.years) || 0) * 12)) : null);
+function warrantySheet(w) {
+  const isNew = !w;
+  w = w ?? { id: uid(), item: "", years: 2 };
+  openSheet(
+    isNew ? "Nouvelle garantie" : "Garantie",
+    `${fld("Appareil / objet", `<input name="item" value="${esc(w.item)}" required ${isNew ? "autofocus" : ""} placeholder="ex. Lave-linge" />`)}
+     <div class="two">${fld("Date d’achat", `<input type="date" name="bought" value="${esc(w.bought ?? "")}" />`)}${fld("Garantie (années)", `<input type="number" name="years" inputmode="decimal" min="0" step="0.5" value="${esc(w.years ?? 2)}" />`)}</div>
+     <div class="two">${fld("Magasin", `<input name="shop" value="${esc(w.shop ?? "")}" />`)}${fld("Prix (€)", `<input type="number" name="price" inputmode="decimal" step="0.01" value="${esc(w.price ?? "")}" />`)}</div>
+     ${fld("Notes", `<textarea name="note" rows="2">${esc(w.note ?? "")}</textarea>`)}
+     ${w.files?.length ? `<p class="fine">📎 ${w.files.length} fichier${w.files.length > 1 ? "s" : ""} (facture, notice) : sur l’ordinateur.</p>` : ""}`,
+    {
+      submit: (f) =>
+        put("warranties", { ...w, item: f.item.trim(), bought: f.bought || undefined, years: Number(f.years) || 0, shop: f.shop.trim() || undefined, price: f.price === "" ? undefined : Number(String(f.price).replace(",", ".")), note: f.note.trim() || undefined }),
+      del: isNew ? null : () => remove("warranties", w.id),
+    },
+  );
+}
+function appartExtras() {
+  const t = today();
+  const used = new Set(coll("maintenance").map((m) => fold(m.title)));
+  const ideas = (S.data?.prefs?.appartIdeas ?? []).filter((i) => !used.has(fold(i.title)));
+  const ws = [...coll("warranties")].sort((a, b) => (warrantyEnd(a) ?? "9").localeCompare(warrantyEnd(b) ?? "9"));
+  return `${ideas.length ? section("Idées d’entretien", `<div class="chips">${ideas.map((i) => `<button class="chip idea-add" data-act="idea" data-id="${esc(i.title)}" data-n="${i.months}">+ ${esc(i.title)}</button>`).join("")}</div>`, "c2") : ""}
+    ${section(
+      `Garanties <small>${ws.length || ""}</small>`,
+      `<ul class="rows">${
+        ws
+          .map((w) => {
+            const end = warrantyEnd(w);
+            return `<li class="row" data-act="warranty" data-id="${w.id}"><span class="grow">${esc(w.item)}<small class="d-block ${end && end < t ? "late" : "muted"}">${end ? (end < t ? `garantie finie ${relDays(end)}` : `garantie jusqu’au ${dateOf(end).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}`) : "date d’achat à préciser"}${w.shop ? ` · ${esc(w.shop)}` : ""}</small></span><span class="chev">›</span></li>`;
+          })
+          .join("") || `<li class="empty">Aucune garantie notée.</li>`
+      }</ul><button class="btn wide" data-act="newwarranty">+ Garantie</button>`,
+      "c3",
+    )}`;
+}
+
+// ---------- Aujourd'hui j'ai vu / lu ----------
+function consumedSheet() {
+  const lists = coll("lists").filter((l) => l.kind === "gallery");
+  if (!lists.length) return toast("Aucune galerie (Films, Livres…) pour l’instant.");
+  const ids = new Set(lists.map((l) => l.id));
+  const opts = [...new Set(coll("listItems").filter((i) => ids.has(i.listId) && !isFinished(find("lists", i.listId), i.status)).map((i) => i.text))].slice(0, 400);
+  openSheet(
+    "Aujourd’hui j’ai vu / lu…",
+    `${fld("Dans", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}
+     ${fld("Titre", `<input name="text" list="consumed-opts" required autocomplete="off" placeholder="Choisir dans la liste ou écrire" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>`)}`,
+    {
+      submitLabel: "✓ Ajouter",
+      submit: (f) => {
+        const l = find("lists", f.list);
+        const text = f.text.trim();
+        if (!l || !text) return false;
+        const it = coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(text));
+        const p = { status: finalOf(l), doneAt: today() };
+        if (it) patch("listItems", it.id, p);
+        else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p });
+        vibrate();
+        toast(`✓ « ${text} » : ${finalOf(l).toLowerCase()} aujourd’hui`);
+      },
+    },
+  );
+}
+function consumedHtml() {
+  const t = today();
+  const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
+  const done = coll("listItems").filter((i) => i.doneAt === t && lists.has(i.listId));
+  return section(
+    "Aujourd’hui j’ai vu / lu",
+    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${esc(lists.get(i.listId).icon)} ${esc(i.text)}</span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, un livre…</button>`,
+    "c6",
+  );
+}
+
+// ---------- Mon mois : récap et statistiques ----------
+function viewMonth() {
+  const m = N.rmonth || today().slice(0, 7);
+  const [y, mo] = m.split("-").map(Number);
+  const inM = (d) => !!d && String(d).startsWith(m);
+  const days = new Date(y, mo, 0).getDate();
+  // Humeur, jour par jour
+  const moodOf = new Map();
+  for (const j of coll("journal").filter((j) => inM(j.date) && j.mood).sort((a, b) => a.createdAt - b.createdAt)) moodOf.set(j.date, j.mood);
+  const moods = [...moodOf.values()];
+  const avg = moods.length ? moods.reduce((s, x) => s + x, 0) / moods.length : 0;
+  const offset = (new Date(y, mo - 1, 1).getDay() + 6) % 7;
+  const head = ["L", "M", "M", "J", "V", "S", "D"].map((d) => `<span class="mm-wd">${d}</span>`).join("") + `<span></span>`.repeat(offset);
+  const cells = head + Array.from({ length: days }, (_, i) => {
+    const d = `${m}-${String(i + 1).padStart(2, "0")}`;
+    const md = moodOf.get(d);
+    const mk = markOf(d);
+    return `<span class="mm-day ${d === today() ? "today" : ""}" title="${esc(fmtDay(d))}"><b>${i + 1}</b>${md ? MOODS[md - 1] : mk ? markIcons(mk.marks).slice(0, 2) : "·"}</span>`;
+  }).join("");
+  // Vu, lu, écouté
+  const lists = new Map(coll("lists").map((l) => [l.id, l]));
+  const byList = new Map();
+  for (const i of coll("listItems").filter((i) => inM(i.doneAt) && lists.get(i.listId)?.kind === "gallery")) byList.set(i.listId, [...(byList.get(i.listId) ?? []), i]);
+  const consumed = [...byList].map(([id, items]) => `<details class="mm-list"><summary>${esc(lists.get(id).icon)} ${esc(lists.get(id).name)} <b>${items.length}</b></summary><div class="chips">${items.map((i) => `<span class="chip">${esc(i.text)}${i.rating ? ` · ${"★".repeat(i.rating)}` : ""}</span>`).join("")}</div></details>`).join("");
+  // Temps noté par étiquette
+  const per = new Map();
+  for (const l of coll("dayLogs").filter((l) => inM(l.date))) per.set(l.tag, (per.get(l.tag) ?? 0) + (l.minutes || 0));
+  const top = Math.max(1, ...per.values());
+  const bars = [...per]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, mins]) => `<div class="mm-bar" style="--c:${pop(tagOf(k).pop)}"><span>${tagOf(k).icon} ${esc(tagOf(k).label)}</span><i style="width:${Math.round((100 * mins) / top)}%"></i><b>${fmtMin(mins)}</b></div>`)
+    .join("");
+  // Tâches faites, états du jour
+  const todosDone = coll("todos").filter((x) => x.done && inM(x.doneAt)).length;
+  const markCount = new Map();
+  for (const d of coll("dayMarks").filter((d) => inM(d.date))) for (const k of d.marks ?? []) markCount.set(k, (markCount.get(k) ?? 0) + 1);
+  const marks = DAY_MARKS.filter((x) => markCount.get(x.k)).map((x) => `<span class="chip">${x.icon} ${esc(x.label)} · ${markCount.get(x.k)} j</span>`).join("");
+  const pages = coll("journal").filter((j) => inM(j.date) && (j.text?.trim() || j.boxes?.length)).length;
+  return {
+    back: true,
+    title: "Mon mois",
+    script: `${MONTHS[mo - 1]} ${y}`,
+    body: `
+      <div class="daynav"><button data-act="rmonth" data-id="-1" aria-label="Mois précédent">‹</button><span><b>${MONTHS[mo - 1]} ${y}</b>${m !== today().slice(0, 7) ? `<button class="link" data-act="rmonth" data-id="0">ce mois-ci</button>` : ""}</span><button data-act="rmonth" data-id="1" aria-label="Mois suivant">›</button></div>
+      <div class="mm-kpis"><span><b>${moods.length ? MOODS[Math.round(avg) - 1] : "–"}</b>humeur moyenne</span><span><b>${pages}</b>page${pages > 1 ? "s" : ""} écrite${pages > 1 ? "s" : ""}</span><span><b>${todosDone}</b>tâche${todosDone > 1 ? "s" : ""} faite${todosDone > 1 ? "s" : ""}</span></div>
+      ${section("Humeur", `<div class="mm-cal">${cells}</div>`, "c2")}
+      ${section("Vu, lu, écouté", consumed || `<p class="muted">Rien de terminé ce mois-ci.</p>`, "c5")}
+      ${section("Ma journée", bars || `<p class="muted">Aucune activité notée.</p>`, "c4")}
+      ${marks ? section("États du jour", `<div class="chips">${marks}</div>`, "c6") : ""}`,
   };
 }
 
@@ -1183,7 +1461,8 @@ function eventSheet(ev) {
   openSheet(
     isNew ? "Nouvel événement" : "Événement",
     `${fld("Titre", `<input name="title" value="${esc(ev.title)}" required ${isNew ? "autofocus" : ""} />`)}
-     ${radios("kind", [["rdv", "Rendez-vous"], ["evenement", "Événement"], ["anniversaire", "Anniversaire 🎂"], ["rappel", "Rappel 🔔"], ...(isNew ? [["tache", "Tâche ☐ (to-do)"]] : [])], ev.kind ?? "rdv")}
+     ${radios("kind", [["rdv", "Rendez-vous"], ["evenement", "Événement"], ["anniversaire", "Anniversaire 🎂"], ["rappel", "Rappel 🔔"], ["travail", "Travail 💼"], ...(isNew ? [["tache", "Tâche ☐ (to-do)"]] : [])], ev.kind ?? "rdv")}
+     <p class="fine">Travail : une plage horaire (ex. 9:00–16:00), à répéter chaque semaine ; elle disparaît les jours de vacances.</p>
      <div class="two">${fld("Date", `<input type="date" name="date" value="${esc(ev.date)}" required />`)}${fld(
        "Répéter",
        `<select name="repeat">${[["none", "Non"], ["weekly", "Chaque semaine"], ["monthly", "Chaque mois"], ["yearly", "Chaque année"]].map(([v, l]) => `<option value="${v}" ${ev.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select>`,
@@ -1209,7 +1488,10 @@ function eventSheet(ev) {
           pop: f.color?.startsWith("p") ? Number(f.color.slice(1)) : ev.pop || 5,
           color: f.color && !f.color.startsWith("p") ? f.color : undefined,
           pattern: f.pattern || undefined,
-          domains: DOMAINS.filter((d) => f[`dom-${d.k}`]).map((d) => d.k),
+          domains: (() => {
+            const ds = DOMAINS.filter((d) => f[`dom-${d.k}`]).map((d) => d.k);
+            return kind === "travail" && !ds.length ? ["ortho"] : ds;
+          })(),
           note: f.note.trim() || undefined,
         });
       },
@@ -1244,12 +1526,14 @@ function entrySheet(j) {
     `<div class="two">${fld("Date", `<input type="date" name="date" value="${esc(j.date)}" required />`)}</div>
      ${radios("mood", [["", "–"], ...MOODS.map((m, i) => [i + 1, m]).reverse()], j.mood ?? "", "moods-r")}
      <textarea name="text" rows="11" class="paper" placeholder="Ce que j’ai envie de garder de cette journée…" ${isNew ? "autofocus" : ""}>${esc(j.text)}</textarea>
+     ${fld("Papier", radios("paper", [["lignes", "Lignes"], ["carreaux", "Carreaux"], ["points", "Pointillés"], ["uni", "Uni"], ["kraft", "Kraft"], ["rose", "Rose"]], j.paper ?? "lignes"))}
+     ${fld("Encre", radios("ink", ["", "#2b1d1f", "#3e4a89", "#7a2638", "#3f6b4f", "#8a5a00", "#6d4c9b"].map((c) => [c, "", `--c:${c || "var(--ink)"}`]), j.ink ?? "", "pops"))}
      ${(j.boxes ?? []).map((b, i) => fld(`Zone de texte ${i + 1}`, `<textarea name="box-${esc(b.id)}" rows="3" class="paper">${esc(b.text)}</textarea>`)).join("")}`,
     {
       submit: (f) => {
         if (!f.text.trim() && !f.mood && !(j.boxes ?? []).some((b) => (f[`box-${b.id}`] ?? "").trim())) return;
         const boxes = j.boxes?.map((b) => ({ ...b, text: f[`box-${b.id}`] ?? b.text }));
-        put("journal", { ...j, date: f.date || today(), mood: Number(f.mood) || undefined, text: f.text, ...(boxes ? { boxes } : {}) });
+        put("journal", { ...j, date: f.date || today(), mood: Number(f.mood) || undefined, text: f.text, paper: f.paper && f.paper !== "lignes" ? f.paper : undefined, ink: f.ink || undefined, ...(boxes ? { boxes } : {}) });
       },
       del: isNew ? null : () => remove("journal", j.id),
     },
@@ -1351,6 +1635,11 @@ $sheet.addEventListener("click", (e) => {
     return epAct(t, e, k);
   }
   if (el.dataset.act2 === "close") return closeSheet();
+  if (el.dataset.act2 === "showact") {
+    showAct(find("screen", el.dataset.t), el.dataset.id);
+    const t = find("screen", el.dataset.t);
+    return t?.kind === "movie" ? movieSheet(t) : closeSheet();
+  }
   if (el.dataset.act2 === "sync") {
     closeSheet();
     sync();
@@ -1383,6 +1672,33 @@ $app.addEventListener("click", (e) => {
       put("listItems", { id: uid(), listId: l.id, text, status: statusesOf(l)[0], order: Date.now() });
       return render();
     }
+    case "showact":
+      return showAct(find("screen", el.dataset.t), id);
+    case "newproject":
+      return projectSheet();
+    case "editproject":
+      return projectSheet(find("projects", N.project));
+    case "boardnote":
+      return noteSheet(find("projects", N.project));
+    case "newlist":
+      return listSheet();
+    case "editlist":
+      return listSheet(find("lists", N.list));
+    case "group":
+      return groupSheet(find("listGroups", id));
+    case "idea":
+      vibrate();
+      put("maintenance", { id: uid(), title: id, everyMonths: Number(el.dataset.n) || 6 });
+      return toast(`🔧 « ${id} » ajouté à l’entretien`);
+    case "warranty":
+      return warrantySheet(find("warranties", id));
+    case "newwarranty":
+      return warrantySheet();
+    case "consumed":
+      return consumedSheet();
+    case "rmonth":
+      N.rmonth = id === "0" ? today().slice(0, 7) : addMonths(`${N.rmonth || today().slice(0, 7)}-01`, Number(id)).slice(0, 7);
+      return render();
     case "addpin":
       return pinSheet(find("projects", N.project));
     case "addphoto":
@@ -1397,6 +1713,7 @@ $app.addEventListener("click", (e) => {
     case "more":
       if (id === "journal" || id === "journee") return go({ more: "journal", jtab: id });
       if (id === "projets" || id === "appart") return go({ more: "projets", ptab: id, project: null });
+      if (id === "mois") return go({ more: "mois", rmonth: today().slice(0, 7), project: null });
       if (id === "sync") return sync();
       if (id === "logout") return confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.") && forgetAll();
       return;
@@ -1439,8 +1756,13 @@ $app.addEventListener("click", (e) => {
     case "todotext": {
       const x = find("todos", id);
       if (x)
-        openSheet("Modifier la tâche", fld("Texte", `<input name="text" value="${esc(x.text)}" required autofocus />`), {
-          submit: (f) => patch("todos", id, { text: f.text.trim() }),
+        openSheet(
+          "Modifier la tâche",
+          `${fld("Texte", `<input name="text" value="${esc(x.text)}" required autofocus />`)}
+           ${fld("Quand", radios("when", [["", "Sans date"], ["today", "Aujourd’hui"], ["tomorrow", "Demain"], ["date", "Autre jour"]], !x.day ? "" : x.day === t ? "today" : x.day === addDays(t, 1) ? "tomorrow" : "date"))}
+           ${fld("Autre jour", `<input type="date" name="day" value="${esc(x.day ?? "")}" />`)}`,
+          {
+          submit: (f) => patch("todos", id, { text: f.text.trim(), day: f.when === "today" ? t : f.when === "tomorrow" ? addDays(t, 1) : f.when === "date" ? f.day || x.day || t : undefined }),
           del: () => remove("todos", id),
         });
       return;
