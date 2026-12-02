@@ -921,6 +921,9 @@ function viewJournal() {
                         st.sticker?.startsWith("emoji:") ? `<span class="e-emoji">${esc(st.sticker.slice(6))}</span>` : (stickerSvg(st.sticker, st.color || "#ee7a5a", st.color2 || "#f3cf6e") ?? "").replace(/id="(\w+)"/g, `id="$1-${st.id}"`).replace(/url\(#(\w+)\)/g, `url(#$1-${st.id})`)
                       }</span>`,
                   )
+                  .join("")}${(j.boxes ?? [])
+                  .filter((b) => b.text?.trim())
+                  .map((b) => `<span class="e-box" style="left:${Number(b.x) || 0}%;top:${Number(b.y) || 0}%;width:${Math.round((Number(b.w) || 200) * 0.6)}px;transform:rotate(${Number(b.rot) || 0}deg)">${esc(b.text.replace(/\*\*|==|^#\s+/gm, "").replace(/(^|\s)\*(\S[^*]*)\*/g, "$1$2"))}</span>`)
                   .join("")}</button>`,
             )
             .join("") || `<p class="empty">Aucune page pour l’instant.</p>`
@@ -1240,11 +1243,13 @@ function entrySheet(j) {
     isNew ? "Nouvelle page" : "Ma page",
     `<div class="two">${fld("Date", `<input type="date" name="date" value="${esc(j.date)}" required />`)}</div>
      ${radios("mood", [["", "–"], ...MOODS.map((m, i) => [i + 1, m]).reverse()], j.mood ?? "", "moods-r")}
-     <textarea name="text" rows="11" class="paper" placeholder="Ce que j’ai envie de garder de cette journée…" ${isNew ? "autofocus" : ""}>${esc(j.text)}</textarea>`,
+     <textarea name="text" rows="11" class="paper" placeholder="Ce que j’ai envie de garder de cette journée…" ${isNew ? "autofocus" : ""}>${esc(j.text)}</textarea>
+     ${(j.boxes ?? []).map((b, i) => fld(`Zone de texte ${i + 1}`, `<textarea name="box-${esc(b.id)}" rows="3" class="paper">${esc(b.text)}</textarea>`)).join("")}`,
     {
       submit: (f) => {
-        if (!f.text.trim() && !f.mood) return;
-        put("journal", { ...j, date: f.date || today(), mood: Number(f.mood) || undefined, text: f.text });
+        if (!f.text.trim() && !f.mood && !(j.boxes ?? []).some((b) => (f[`box-${b.id}`] ?? "").trim())) return;
+        const boxes = j.boxes?.map((b) => ({ ...b, text: f[`box-${b.id}`] ?? b.text }));
+        put("journal", { ...j, date: f.date || today(), mood: Number(f.mood) || undefined, text: f.text, ...(boxes ? { boxes } : {}) });
       },
       del: isNew ? null : () => remove("journal", j.id),
     },
