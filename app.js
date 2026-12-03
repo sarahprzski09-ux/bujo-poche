@@ -307,15 +307,57 @@ function refreshStatus() {
 const HSCROLL = ".seg-s, .filters, .lst-posters, .pj-chips, .sh-acts";
 let hsMemo = {};
 let hsWhere = "";
+/** Affiche l'écran ; si quoi que ce soit plante, un message lisible plutôt qu'une page vide. */
 function render() {
-  applyTheme();
-  updateBadge();
+  try {
+    renderScreen();
+  } catch (err) {
+    console.error(err);
+    showCrash(err);
+  }
+}
+function showCrash(err) {
+  $app.innerHTML = `<div class="crash"><h1>Oups</h1><p>Bujo n’a pas pu s’afficher. Vos données ne sont pas touchées.</p>
+    <p class="fine">Détail (à m’envoyer) : ${esc(String(err?.message || err))}${err?.stack ? ` · ${esc(String(err.stack).split("\n").slice(0, 3).join(" ← "))}` : ""}</p>
+    <button class="btn wide" data-act="safe-home">Revenir à Jour</button>
+    <button class="btn wide" data-act="safe-reset">Réinitialiser l’affichage (apparence et dernier écran)</button></div>`;
+}
+window.addEventListener("error", (e) => {
+  if (!$app.innerHTML.trim()) showCrash(e.error || e.message);
+});
+window.addEventListener("unhandledrejection", (e) => {
+  if (!$app.innerHTML.trim()) showCrash(e.reason);
+});
+function renderScreen() {
+  try {
+    applyTheme();
+  } catch (err) {
+    console.error(err);
+  }
+  try {
+    updateBadge();
+  } catch {
+    /* pastille non prise en charge : sans conséquence */
+  }
   if (!S.cfg || !S.key || !S.data) return renderSetup();
   // Garde la saisie en cours (la page est redessinée après chaque synchronisation).
   const a = document.activeElement;
   const keep = a && $app.contains(a) && a.dataset.k ? { k: a.dataset.k, v: a.value, s: a.selectionStart, e: a.selectionEnd } : null;
   const view = { jour: viewToday, agenda: viewAgenda, listes: viewLists, ecrans: viewEcrans, plus: viewPlus }[N.tab] ?? viewToday;
-  const v = view();
+  let v;
+  try {
+    v = view();
+  } catch (err) {
+    // Un écran qui plante : on le dit (pour pouvoir le corriger) et on propose de revenir à « Jour », au lieu d'une page vide.
+    console.error(err);
+    v = {
+      title: "Oups",
+      script: "cet écran n’a pas pu s’afficher",
+      body: `<section class="card-plain"><p>Un souci est arrivé en affichant cet écran. Vos données ne sont pas touchées.</p>
+        <p class="fine">Détail (à m’envoyer) : ${esc(String(err?.message || err))} · ${esc([N.tab, N.list ? "liste" : "", N.show ? "série" : "", N.project ? "projet" : "", N.more || ""].filter(Boolean).join(" / "))}</p>
+        <button class="btn wide" data-act="safe-home">Revenir à Jour</button></section>`,
+    };
+  }
   // Le « + » de la page (s'il y en a un) devient le bouton + du milieu de la barre ; sinon, « Ajouter… ».
   let foot = v.foot ?? "";
   const fab = foot.match(/<button class="fab"([^>]*)>[^<]*<\/button>/);
@@ -2189,6 +2231,18 @@ $app.addEventListener("click", (e) => {
       LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1 };
       lsSet(LOOK_KEY, LOOK);
       return render();
+    case "safe-reset":
+      try {
+        localStorage.removeItem(LOOK_KEY);
+        localStorage.removeItem("bujo-poche-nav");
+      } catch {
+        /* rien à effacer */
+      }
+      LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1 };
+      return location.reload();
+    case "safe-home":
+      N.jsel = null;
+      return go({ tab: "jour", list: null, show: null, project: null, more: null, editing: false }, { replace: true });
     case "quickadd":
       return quickAddSheet();
     case "jsel":
