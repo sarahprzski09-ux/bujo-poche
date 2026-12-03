@@ -705,3 +705,16 @@ main { padding-top: 14px; }
 .pl-list button.danger { color: #b3261e; }
 .pj-hero h1 { margin: 8px 0 0; font-family: var(--serif); font-weight: 400; font-size: 36px; line-height: 1; text-shadow: 0 2px 12px rgba(0, 0, 0, .35); }
 .pj-hero .sh-badge { align-self: flex-start; }
+
+/* Fil du jour : chaque élément est une ligne (les tâches se glissent) */
+.fl2 { display: flex; flex-direction: column; padding: 0 2px; }
+.fl-item { display: grid; grid-template-columns: 46px 14px minmax(0, 1fr); column-gap: 8px; }
+.fl-item:last-child .fl-rail::after { bottom: auto; height: 22px; }
+.fl-item.dragging { position: relative; z-index: 4; }
+.fl-item.dragging .fl-todo { box-shadow: 0 16px 30px -12px rgba(0, 0, 0, .45); transform: scale(1.02); background: var(--surface); }
+.fl-todo { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-bottom: 8px; padding: 4px 4px 4px 10px; border-radius: 16px; background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1.5px dashed color-mix(in srgb, var(--ink) 12%, transparent); transition: box-shadow .15s, transform .15s; }
+.fl-todo .grow { min-width: 0; }
+.fl-item.done .fl-todo .grow { text-decoration: line-through; color: var(--muted); }
+.fl-drag { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; touch-action: none; cursor: grab; border-radius: 12px; }
+.fl-drag:active { cursor: grabbing; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.fl-item.todo .fl-rail i { margin-top: 18px; }

@@ -306,6 +306,7 @@ function refreshStatus() {
 // ---------- Affichage ----------
 function render() {
   applyTheme();
+  updateBadge();
   if (!S.cfg || !S.key || !S.data) return renderSetup();
   // Garde la saisie en cours (la page est redessinée après chaque synchronisation).
   const a = document.activeElement;
@@ -379,41 +380,52 @@ function viewToday() {
       </div>
     </div>`;
 
-  // Ce qui se passe ce jour-là, dans l'ordre.
+  // Ce qui se passe ce jour-là, dans l'ordre : rendez-vous à leur heure, tâches là où on les a glissées.
   const evs = eventsBetween(d, d).map(({ ev }) => ev);
-  const allDay = evs.filter((ev) => !ev.start);
-  const timed = evs.filter((ev) => ev.start);
-  const morning = timed.filter((ev) => ev.start < "12:00");
-  const later = timed.filter((ev) => ev.start >= "12:00");
   const dayTodos = todos
     .filter((x) => (isToday ? x.day && ((x.day < t && !x.done) || x.day === t) : x.day === d))
-    .sort((a, b) => !!a.done - !!b.done || (a.day ?? "").localeCompare(b.day ?? "") || a.createdAt - b.createdAt);
+    .sort((a, b) => (a.day ?? "").localeCompare(b.day ?? "") || a.createdAt - b.createdAt);
+  const minOf = (hm) => {
+    const m = String(hm ?? "").match(/^(\d{1,2})\s*[:h]\s*(\d{0,2})/);
+    return m ? Number(m[1]) * 60 + Number(m[2] || 0) : -1;
+  };
   const dotOf = (ev) => ev.color || pop(ev.pop);
-  const evItem = (ev, time) =>
-    `<span class="fl-time">${esc(time)}</span><span class="fl-rail"><i style="background:${dotOf(ev)}"></i></span>
-     <button class="fl-card ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><b>${evIcon(ev)} ${esc(ev.title)}</b>${ev.end ? `<small>jusqu’à ${esc(ev.end)}${ev.kind === "travail" ? " · travail" : ""}</small>` : ""}${ev.note ? `<small>${esc(ev.note)}</small>` : ""}</button>`;
-  const taskBlock = `<span class="fl-time">${dayTodos.length ? "" : ""}</span><span class="fl-rail"><i class="sq"></i></span>
-     <div class="fl-tasks">
-       <ul class="rows">${dayTodos.map(todoRow).join("") || `<li class="empty">${isToday ? "Rien d’obligatoire aujourd’hui" : "Aucune tâche ce jour-là"}</li>`}</ul>
-       ${addForm("addtodo", isToday ? "Ajouter pour aujourd’hui…" : `Ajouter pour ${fmtShort(d)}…`, "todo-day", `data-day="${d}"`)}
-     </div>`;
+  const items = [
+    ...evs.map((ev) => ({ kind: "ev", min: ev.start ? minOf(ev.start) : -1, rank: 1, ev })),
+    ...dayTodos.map((td, i) => ({ kind: "todo", min: td.pos ?? 720, rank: td.pos == null ? 0 : 1, i, td })),
+  ];
   const shows = isToday
     ? coll("screen")
         .filter((x) => x.kind === "show" && x.next && aired(x.next) && !["stopped", "watch_later", "completed"].includes(x.status))
         .sort(byRecent)
         .slice(0, 2)
     : [];
-  const showItems = shows
-    .map((x) => {
+  shows.forEach((x) => items.push({ kind: "show", min: 1260, rank: 2, x }));
+  items.sort((a, b) => a.min - b.min || a.rank - b.rank || (a.i ?? 0) - (b.i ?? 0));
+  const late = (td) => td.day && td.day < t && !td.done;
+  const itemHtml = (it) => {
+    if (it.kind === "ev") {
+      const ev = it.ev;
+      return `<div class="fl-item" data-kind="ev" data-min="${it.min}"><span class="fl-time">${esc(ev.start || "Journée")}</span><span class="fl-rail"><i style="background:${dotOf(ev)}"></i></span>
+        <button class="fl-card ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><b>${evIcon(ev)} ${esc(ev.title)}</b>${ev.end ? `<small>jusqu’à ${esc(ev.end)}${ev.kind === "travail" ? " · travail" : ""}</small>` : ""}${ev.note ? `<small>${esc(ev.note)}</small>` : ""}</button></div>`;
+    }
+    if (it.kind === "show") {
+      const x = it.x;
       const img = image(x.poster);
-      return `<span class="fl-time">Soir</span><span class="fl-rail"><i class="dark"></i></span>
+      return `<div class="fl-item" data-kind="show" data-min="${it.min}"><span class="fl-time">Soir</span><span class="fl-rail"><i class="dark"></i></span>
         <div class="fl-card show" data-act="openshow-tab" data-id="${x.id}">
           <span class="fl-poster">${img ? `<img src="${img}" alt="" />` : ""}</span>
           <span class="grow"><b>${esc(x.title)}</b><small>${esc(epCode(x.next))} à voir</small></span>
           <button class="fl-seen" data-act="epseen" data-id="${x.id}">✓ Vu</button>
-        </div>`;
-    })
-    .join("");
+        </div></div>`;
+    }
+    const td = it.td;
+    return `<div class="fl-item todo ${td.done ? "done" : ""}" data-kind="todo" data-id="${td.id}" data-min="${it.min}"><span class="fl-time"></span><span class="fl-rail"><i class="sq"></i></span>
+      <div class="fl-todo">${tick(td.done, "todo", td.id)}<span class="grow" data-act="todotext" data-id="${td.id}">${esc(td.text)}${late(td) ? ` <small class="late">${esc(relDays(td.day))}</small>` : ""}</span><button class="fl-drag" data-drag="${td.id}" aria-label="Glisser pour déplacer « ${esc(td.text)} » dans la journée">${svgI('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>', 18)}</button></div></div>`;
+  };
+  const filHtml = items.length
+    ? `<div class="fl2" id="fil">${items.map(itemHtml).join("")}</div>`
+    : `<p class="muted center">${isToday ? "Rien de prévu aujourd’hui ✦" : "Rien de prévu ce jour-là"}</p>`;
   const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
   const moods = isToday
     ? `<span class="fl-moods" role="group" aria-label="Humeur du jour">${MOODS.map((mo, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" aria-label="Humeur ${i + 1}">${mo}</button>`)
@@ -432,13 +444,9 @@ function viewToday() {
     cls: "fil",
     body: `
       <div class="fl-head"><h2>${isToday ? "Aujourd’hui" : esc(fmtDay(d))}</h2>${moods}</div>
-      <div class="fl">
-        ${allDay.map((ev) => evItem(ev, "Journée")).join("")}
-        ${morning.map((ev) => evItem(ev, ev.start)).join("")}
-        ${taskBlock}
-        ${later.map((ev) => evItem(ev, ev.start)).join("")}
-        ${showItems}
-      </div>
+      ${filHtml}
+      ${addForm("addtodo", isToday ? "Ajouter une tâche pour aujourd’hui…" : `Ajouter pour ${fmtShort(d)}…`, "todo-day", `data-day="${d}"`)}
+      ${dayTodos.length > 1 ? `<p class="fine center">Glissez une tâche par ⠿ pour la placer dans la journée.</p>` : ""}
       ${isToday && entry?.text ? "" : isToday ? `<button class="link" data-act="journal-today">✎ Écrire quelques mots sur ma journée ›</button>` : ""}
       ${section(`À faire <small>sans date</small>`, `<ul class="rows">${global.map(todoRow).join("") || `<li class="empty">Liste vide 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…", "todo-all")}`, "c3")}
       ${isToday ? consumedHtml() : ""}
@@ -1924,6 +1932,73 @@ $sheet.addEventListener("click", (e) => {
   } else if (el.dataset.act2 === "logout" && confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.")) forgetAll();
 });
 
+// ---------- Glisser une tâche dans le fil de la journée ----------
+$app.addEventListener("pointerdown", (e) => {
+  const handle = e.target.closest(".fl-drag");
+  if (!handle) return;
+  e.preventDefault();
+  const item = handle.closest(".fl-item");
+  const list = item?.parentElement;
+  if (!item || !list) return;
+  const startY = e.clientY;
+  const startTop = item.offsetTop;
+  let moved = false;
+  let lastY = e.clientY;
+  item.classList.add("dragging");
+  handle.setPointerCapture?.(e.pointerId);
+  const place = (y) => {
+    const sibs = [...list.children].filter((x) => x !== item && x.classList.contains("fl-item"));
+    const before = sibs.find((x) => {
+      const r = x.getBoundingClientRect();
+      return y < r.top + r.height / 2;
+    });
+    if (before) {
+      if (item.nextElementSibling !== before) list.insertBefore(item, before);
+    } else if (list.lastElementChild !== item) list.appendChild(item);
+    item.style.transform = `translateY(${y - startY - (item.offsetTop - startTop)}px)`;
+  };
+  const move = (ev) => {
+    lastY = ev.clientY;
+    if (Math.abs(ev.clientY - startY) > 4) moved = true;
+    if (ev.clientY < 140) window.scrollBy(0, -10);
+    else if (ev.clientY > innerHeight - 140) window.scrollBy(0, 10);
+    place(ev.clientY);
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    item.classList.remove("dragging");
+    item.style.transform = "";
+    if (!moved) return;
+    vibrate();
+    // Nouvelle place de chaque tâche : réparties entre les rendez-vous qui les entourent.
+    const nodes = [...list.children].filter((x) => x.classList.contains("fl-item"));
+    const changes = [];
+    for (let i = 0; i < nodes.length; ) {
+      if (nodes[i].dataset.kind !== "todo") {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < nodes.length && nodes[j].dataset.kind === "todo") j++;
+      const lo = i > 0 ? Math.max(0, Number(nodes[i - 1].dataset.min)) : 0;
+      const hi = j < nodes.length ? Number(nodes[j].dataset.min) : 1440;
+      const n = j - i;
+      for (let k = 0; k < n; k++) {
+        const pos = hi > lo ? lo + ((hi - lo) * (k + 1)) / (n + 1) : lo + (k + 1) * 0.001;
+        changes.push([nodes[i + k].dataset.id, Math.round(pos * 1000) / 1000]);
+      }
+      i = j;
+    }
+    for (const [id, pos] of changes) if (find("todos", id)?.pos !== pos) patch("todos", id, { pos });
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+  void lastY;
+});
+
 // ---------- Actions ----------
 $app.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
@@ -2323,6 +2398,32 @@ async function doConnect(f) {
   }
 }
 
+// ---------- Raccourcis de l'icône (appui long sur Android) et pastille ----------
+/** « ?ouvrir=… » : ouvre directement un écran ou une fenêtre, puis nettoie l'adresse. */
+function openFromShortcut() {
+  const what = new URLSearchParams(location.search).get("ouvrir");
+  if (!what || !S.data) return;
+  history.replaceState(history.state, "", location.pathname);
+  if (what === "tache") return go({ tab: "jour" }, { replace: true }), newTodoSheet();
+  if (what === "agenda") return go({ tab: "agenda" }, { replace: true });
+  if (what === "soiree") return (SO.started = false), go({ tab: "ecrans", etab: "soiree", show: null }, { replace: true });
+  if (what === "courses") {
+    const l = [...coll("lists")].filter((x) => x.kind !== "gallery").sort(byOrder);
+    const c = l.find((x) => /course/i.test(fold(x.name))) ?? l[0];
+    return go({ tab: "listes", list: c?.id ?? null }, { replace: true });
+  }
+}
+/** Pastille sur l'icône : les tâches du jour qui restent (si le téléphone le permet). */
+let lastBadge = -1;
+function updateBadge() {
+  if (!S.data || !("setAppBadge" in navigator)) return;
+  const t = today();
+  const n = coll("todos").filter((x) => !x.done && x.day && x.day <= t).length;
+  if (n === lastBadge) return;
+  lastBadge = n;
+  (n ? navigator.setAppBadge(n) : navigator.clearAppBadge?.())?.catch?.(() => {});
+}
+
 // ---------- Démarrage ----------
 async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -2330,6 +2431,7 @@ async function start() {
   await restore();
   render();
   history.replaceState({ bujo: navSnap(), idx: 0 }, "");
+  openFromShortcut();
   if (S.key) sync();
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && sync());
   window.addEventListener("online", () => sync());
