@@ -164,13 +164,53 @@ const ICONS = {
   projets: svg('<path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/>'),
   ecrans: svg('<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4M10.5 8.8v4.4l3.8-2.2z"/>'),
   plus: svg('<circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>'),
+  appart: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10M10 20v-5h4v5"/>'),
+  mois: svg('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
 };
-const TABS = [
+// ---------- Barre du bas : 4 onglets au choix (le reste sous ⋯) ----------
+const DOCK_ALL = [
   ["jour", "Jour"],
+  ["projets", "Projets"],
   ["agenda", "Agenda"],
   ["listes", "Listes"],
+  ["appart", "Appart"],
   ["ecrans", "Écrans"],
+  ["journal", "Journal"],
+  ["mois", "Mon mois"],
 ];
+const DOCK_KEY = "bujo-poche-dock";
+const dockKeys = () => {
+  const saved = lsGet(DOCK_KEY);
+  const ok = Array.isArray(saved) ? saved.filter((k) => DOCK_ALL.some(([x]) => x === k)).slice(0, 4) : [];
+  return ok.length ? ok : ["jour", "agenda", "listes", "ecrans"];
+};
+const TABS = DOCK_ALL.filter(([k]) => ["jour", "agenda", "listes", "ecrans"].includes(k));
+/** Où mène un onglet de la barre, et s'il est celui qu'on regarde. */
+const DOCK_ROUTE = {
+  projets: { tab: "plus", more: "projets", ptab: "projets", project: null },
+  appart: { tab: "plus", more: "projets", ptab: "appart", project: null },
+  journal: { tab: "plus", more: "journal", jtab: "journal" },
+  mois: { tab: "plus", more: "mois", project: null },
+};
+const dockOn = (k) =>
+  DOCK_ROUTE[k] ? N.tab === "plus" && N.more === DOCK_ROUTE[k].more && (!DOCK_ROUTE[k].ptab || N.ptab === DOCK_ROUTE[k].ptab) && (!DOCK_ROUTE[k].jtab || N.jtab === DOCK_ROUTE[k].jtab) : N.tab === k;
+function dockSheet() {
+  const cur = dockKeys();
+  openSheet(
+    "Ma barre du bas",
+    `<p class="muted">Choisissez jusqu’à 4 onglets. Le reste reste sous ⋯ (en haut à droite).</p>
+     <div class="dock-pick">${DOCK_ALL.map(([k, l]) => `<label><input type="checkbox" name="d-${k}" ${cur.includes(k) ? "checked" : ""} /><span>${ICONS[k] ?? ""}${esc(l)}</span></label>`).join("")}</div>`,
+    {
+      submit: (f) => {
+        const picked = DOCK_ALL.map(([k]) => k).filter((k) => f[`d-${k}`]);
+        if (!picked.length) return alert("Choisissez au moins un onglet."), false;
+        if (picked.length > 4) return alert("4 onglets au plus : décochez-en un."), false;
+        lsSet(DOCK_KEY, picked);
+        render();
+      },
+    },
+  );
+}
 const badge = `<span class="badge"><span>b</span></span>`;
 
 // ---------- Thème (couleurs choisies dans Bujo) ----------
@@ -263,6 +303,7 @@ function viewLook() {
       ${section("Police manuscrite", `<div class="lk-row">${SCRIPT_FONTS.map(([k, l, f]) => chip("script", k, l, (LOOK.script || "") === k, `font-family:${f};font-size:19px`)).join("")}</div>`, "c4")}
       ${section("Police du texte", `<div class="lk-row">${TEXT_FONTS.map(([k, l, f]) => chip("text", k, l, (LOOK.text || "") === k, `font-family:${f}`)).join("")}</div>`, "c5")}
       ${section("Taille du texte", `<div class="lk-row">${SIZES.map(([k, l]) => chip("size", k, l, (Number(LOOK.size) || 1) === k)).join("")}</div>`, "c6")}
+      <button class="btn wide" data-act="docksheet">▭ Choisir les onglets de la barre du bas</button>
       <button class="btn wide" data-act="look-reset">Revenir à l’apparence de l’ordinateur</button>
       <p class="fine center">Ces réglages restent sur ce téléphone : l’ordinateur ne change pas.</p>`,
   };
@@ -367,12 +408,14 @@ function renderScreen() {
   const where = [N.tab, N.list, N.show, N.project, N.more, N.etab].join("|");
   if (where === hsWhere) $app.querySelectorAll(HSCROLL).forEach((el, i) => (hsMemo[i] = el.scrollLeft));
   else hsMemo = {};
-  const tabBtn = ([k, label]) => `<button class="${N.tab === k ? "on" : ""}" data-act="tab" data-id="${k}">${ICONS[k]}<span>${label}</span></button>`;
+  const dock = dockKeys().map((k) => DOCK_ALL.find(([x]) => x === k));
+  const tabBtn = ([k, label]) => `<button class="${dockOn(k) ? "on" : ""}" data-act="tab" data-id="${k}">${ICONS[k]}<span>${label}</span></button>`;
+  const half = Math.ceil(dock.length / 2);
   $app.innerHTML = `
     ${v.hero ?? pageHead(v)}
     <main class="${v.cls ?? ""}">${v.body}</main>
     ${foot}
-    <nav class="dock">${TABS.slice(0, 2).map(tabBtn).join("")}<button class="dock-add" ${fabAttrs ?? 'data-act="quickadd"'} aria-label="Ajouter">+</button>${TABS.slice(2).map(tabBtn).join("")}</nav>`;
+    <nav class="dock">${dock.slice(0, half).map(tabBtn).join("")}<button class="dock-add" ${fabAttrs ?? 'data-act="quickadd"'} aria-label="Ajouter">+</button>${dock.slice(half).map(tabBtn).join("")}</nav>`;
   $app.querySelectorAll(HSCROLL).forEach((el, i) => {
     if (hsMemo[i] != null) el.scrollLeft = hsMemo[i];
     else {
@@ -412,6 +455,36 @@ const weekOf = (d) => {
   return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
 };
 const svgI = (d, w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+// ---------- Jour : la journée en 3 moments (matin, après-midi, soir) ----------
+const MOMENTS = [
+  { k: "libre", label: "✨ Quand je peux", from: -1, to: -1, base: null },
+  { k: "matin", label: "☀️ Matin", from: 0, to: 720, base: 540 },
+  { k: "aprem", label: "🌤 Après-midi", from: 720, to: 1080, base: 840 },
+  { k: "soir", label: "🌙 Soir", from: 1080, to: 1441, base: 1200 },
+];
+const MOMENT_DONE = { matin: "🎉 Matinée bouclée !", aprem: "🎉 Après-midi bouclé !", soir: "🎉 Soirée bouclée !", libre: "🎉 Tout ce qui restait est fait !" };
+const hmToMin = (hm) => {
+  const m = String(hm ?? "").match(/^(\d{1,2})\s*[:h]\s*(\d{0,2})/);
+  return m ? Number(m[1]) * 60 + Number(m[2] || 0) : -1;
+};
+/** Le moment d'une tâche (d'après sa place) ou d'un rendez-vous (d'après son heure). */
+const momentOfMin = (min) => (min == null || min < 0 ? "libre" : (MOMENTS.find((m) => m.base != null && min >= m.from && min < m.to) ?? MOMENTS[3]).k);
+/** Les tâches du jour (avec celles en retard, aujourd'hui). */
+const tasksOfDay = (d) => {
+  const t = today();
+  return coll("todos")
+    .filter((x) => (d === t ? x.day && ((x.day < t && !x.done) || x.day === t) : x.day === d))
+    .sort((a, b) => (a.pos ?? 9999) - (b.pos ?? 9999) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
+};
+/** Jours d'affilée avec au moins une tâche faite (jusqu'à aujourd'hui, ou hier si rien encore aujourd'hui). */
+function streakDays() {
+  const done = new Set(coll("todos").filter((x) => x.done && x.doneAt).map((x) => x.doneAt));
+  let d = today();
+  if (!done.has(d)) d = addDays(d, -1);
+  let n = 0;
+  while (done.has(d) && n < 999) (n++, (d = addDays(d, -1)));
+  return n;
+}
 function viewToday() {
   const t = today();
   const d = N.jsel || t;
@@ -419,12 +492,24 @@ function viewToday() {
   const week = weekOf(d);
   const todos = coll("todos");
   const busy = (x) => eventsBetween(x, x).some(({ ev }) => ev.kind !== "travail") || todos.some((td) => td.day === x && !td.done);
-  const m = Number(d.slice(5, 7));
-  const hero = `<div class="fil-head">
-      <div class="fil-top">
-        <button class="fil-month" data-act="tab" data-id="agenda">${MONTHS[m - 1]} <small>›</small></button>
-        ${statusHtml()}
-        <button class="icon" data-act="menu" aria-label="Plus : journal, projets, appart…">⋯</button>
+  const tasks = tasksOfDay(d);
+  const doneN = tasks.filter((x) => x.done).length;
+  const left = tasks.length - doneN;
+  const pct = tasks.length ? doneN / tasks.length : 0;
+  const streak = isToday ? streakDays() : 0;
+  const cheer = !tasks.length ? (isToday ? "rien d’obligatoire aujourd’hui ✦" : "aucune tâche ce jour-là") : !left ? "tout est fait, bravo 🎉" : left <= 3 ? `encore ${left} et c’est bouclé ✦` : `${left} choses à faire, une à la fois ✦`;
+  const dayName = dateOf(d).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric" });
+  const hero = `<div class="fil-head mo-head">
+      <div class="mo-top">
+        <svg class="mo-ring" viewBox="0 0 36 36" role="img" aria-label="${doneN} tâches faites sur ${tasks.length}"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--surface)" stroke-width="4"></circle><circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(pct * 94.2).toFixed(1)} 94.2" transform="rotate(-90 18 18)"></circle><text x="18" y="20.6" text-anchor="middle" font-size="8.5" fill="var(--ink)" style="font-family:var(--serif)">${tasks.length ? `${doneN}/${tasks.length}` : "✦"}</text></svg>
+        <div class="mo-titles">
+          <button class="mo-day" data-act="tab" data-id="agenda">${esc(dayName.charAt(0).toUpperCase() + dayName.slice(1))} <small>›</small></button>
+          <span class="script mo-cheer">${esc(cheer)}</span>
+        </div>
+        <div class="mo-side">
+          <div class="mo-acts">${statusHtml()}<button class="icon" data-act="menu" aria-label="Plus : journal, projets, appart…">⋯</button></div>
+          ${streak > 1 ? `<span class="mo-streak" title="Jours d’affilée avec au moins une tâche faite">🔥 ${streak} jours</span>` : ""}
+        </div>
       </div>
       <div class="week">
         <button class="wk-nav" data-act="jweek" data-id="-7" aria-label="Semaine précédente">‹</button>
@@ -438,52 +523,44 @@ function viewToday() {
       </div>
     </div>`;
 
-  // Ce qui se passe ce jour-là, dans l'ordre : rendez-vous à leur heure, tâches là où on les a glissées.
+  // Rendez-vous, tâches et séries du soir, rangés par moment.
   const evs = eventsBetween(d, d).map(({ ev }) => ev);
-  const dayTodos = todos
-    .filter((x) => (isToday ? x.day && ((x.day < t && !x.done) || x.day === t) : x.day === d))
-    .sort((a, b) => (a.day ?? "").localeCompare(b.day ?? "") || a.createdAt - b.createdAt);
-  const minOf = (hm) => {
-    const m = String(hm ?? "").match(/^(\d{1,2})\s*[:h]\s*(\d{0,2})/);
-    return m ? Number(m[1]) * 60 + Number(m[2] || 0) : -1;
-  };
-  const dotOf = (ev) => ev.color || pop(ev.pop);
-  const items = [
-    ...evs.map((ev) => ({ kind: "ev", min: ev.start ? minOf(ev.start) : -1, rank: 1, ev })),
-    ...dayTodos.map((td, i) => ({ kind: "todo", min: td.pos ?? 720, rank: td.pos == null ? 0 : 1, i, td })),
-  ];
-  const shows = isToday
-    ? coll("screen")
-        .filter((x) => x.kind === "show" && x.next && aired(x.next) && !["stopped", "watch_later", "completed"].includes(x.status))
-        .sort(byRecent)
-        .slice(0, 2)
-    : [];
-  shows.forEach((x) => items.push({ kind: "show", min: 1260, rank: 2, x }));
-  items.sort((a, b) => a.min - b.min || a.rank - b.rank || (a.i ?? 0) - (b.i ?? 0));
+  const allDay = evs.filter((ev) => !ev.start);
+  const groups = Object.fromEntries(MOMENTS.map((m) => [m.k, []]));
+  for (const ev of evs.filter((e) => e.start)) groups[momentOfMin(hmToMin(ev.start))].push({ kind: "ev", min: hmToMin(ev.start), ev });
+  for (const td of tasks) groups[momentOfMin(td.pos)].push({ kind: "todo", min: td.pos ?? 9999, td });
+  if (isToday)
+    coll("screen")
+      .filter((x) => x.kind === "show" && x.next && aired(x.next) && !["stopped", "watch_later", "completed"].includes(x.status))
+      .sort(byRecent)
+      .slice(0, 2)
+      .forEach((x) => groups.soir.push({ kind: "show", min: 1300, x }));
   const late = (td) => td.day && td.day < t && !td.done;
-  const itemHtml = (it) => {
+  const row = (it) => {
     if (it.kind === "ev") {
       const ev = it.ev;
-      return `<div class="fl-item" data-kind="ev" data-min="${it.min}"><span class="fl-time">${esc(ev.start || "Journée")}</span><span class="fl-rail"><i style="background:${dotOf(ev)}"></i></span>
-        <button class="fl-card ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><b>${evIcon(ev)} ${esc(ev.title)}</b>${ev.end ? `<small>jusqu’à ${esc(ev.end)}${ev.kind === "travail" ? " · travail" : ""}</small>` : ""}${ev.note ? `<small>${esc(ev.note)}</small>` : ""}</button></div>`;
+      return `<button class="mo-ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><b>${esc(ev.start)}</b><span class="grow">${evIcon(ev)} ${esc(ev.title)}</span>${ev.end ? `<small>→ ${esc(ev.end)}</small>` : ""}</button>`;
     }
     if (it.kind === "show") {
       const x = it.x;
       const img = image(x.poster);
-      return `<div class="fl-item" data-kind="show" data-min="${it.min}"><span class="fl-time">Soir</span><span class="fl-rail"><i class="dark"></i></span>
-        <div class="fl-card show" data-act="openshow-tab" data-id="${x.id}">
-          <span class="fl-poster">${img ? `<img src="${img}" alt="" />` : ""}</span>
-          <span class="grow"><b>${esc(x.title)}</b><small>${esc(epCode(x.next))} à voir</small></span>
-          <button class="fl-seen" data-act="epseen" data-id="${x.id}">✓ Vu</button>
-        </div></div>`;
+      return `<div class="mo-show" data-act="openshow-tab" data-id="${x.id}"><span class="fl-poster">${img ? `<img src="${img}" alt="" />` : ""}</span><span class="grow"><b>${esc(x.title)}</b><small>${esc(epCode(x.next))} à voir</small></span><button class="fl-seen" data-act="epseen" data-id="${x.id}">✓ Vu</button></div>`;
     }
     const td = it.td;
-    return `<div class="fl-item todo ${td.done ? "done" : ""}" data-kind="todo" data-id="${td.id}" data-min="${it.min}"><span class="fl-time"></span><span class="fl-rail"><i class="sq"></i></span>
-      <div class="fl-todo">${tick(td.done, "todo", td.id)}<span class="grow" data-act="todotext" data-id="${td.id}">${esc(td.text)}${late(td) ? ` <small class="late">${esc(relDays(td.day))}</small>` : ""}</span><button class="fl-drag" data-drag="${td.id}" aria-label="Glisser pour déplacer « ${esc(td.text)} » dans la journée">${svgI('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>', 18)}</button></div></div>`;
+    return `<div class="mo-todo ${td.done ? "done" : ""}">${tick(td.done, "todo", td.id)}<span class="grow" data-act="todotext" data-id="${td.id}">${esc(td.text)}${late(td) ? ` <small class="late">${esc(relDays(td.day))}</small>` : ""}</span><button class="mo-move" data-act="todomoment" data-id="${td.id}" aria-label="Changer « ${esc(td.text)} » de moment">⇅</button></div>`;
   };
-  const filHtml = items.length
-    ? `<div class="fl2" id="fil">${items.map(itemHtml).join("")}</div>`
-    : `<p class="muted center">${isToday ? "Rien de prévu aujourd’hui ✦" : "Rien de prévu ce jour-là"}</p>`;
+  const sections = MOMENTS.map((m) => {
+    const items = groups[m.k].sort((a, b) => a.min - b.min || (a.kind === "todo") - (b.kind === "todo"));
+    if (m.k === "libre" && !items.length) return "";
+    const ts = items.filter((x) => x.kind === "todo");
+    const dn = ts.filter((x) => x.td.done).length;
+    const complete = ts.length && dn === ts.length;
+    return `<section class="mo mo-${m.k} ${complete ? "complete" : ""}">
+        <div class="mo-h"><b>${m.label}</b>${ts.length ? `<span>${dn} / ${ts.length}${complete ? " ✓" : ""}</span>` : ""}</div>
+        ${items.map(row).join("") || `<p class="mo-empty">${m.k === "matin" ? "Rien ce matin" : m.k === "aprem" ? "Rien cet après-midi" : "Soirée libre"}</p>`}
+        ${m.k === "libre" ? `<p class="mo-hint">Touchez ⇅ pour placer une tâche le matin, l’après-midi ou le soir.</p>` : ""}
+      </section>`;
+  }).join("");
   const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
   const moods = isToday
     ? `<span class="fl-moods" role="group" aria-label="Humeur du jour">${MOODS.map((mo, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" aria-label="Humeur ${i + 1}">${mo}</button>`)
@@ -501,10 +578,10 @@ function viewToday() {
     hero,
     cls: "fil",
     body: `
-      <div class="fl-head"><h2>${isToday ? "Aujourd’hui" : esc(fmtDay(d))}</h2>${moods}</div>
-      ${filHtml}
+      <div class="fl-head"><h2>${isToday ? "Humeur" : esc(fmtDay(d))}</h2>${moods}</div>
+      ${allDay.length ? `<div class="mo-allday">${allDay.map((ev) => `<button data-act="event" data-id="${ev.id}" style="${evStyle(ev)}">${evIcon(ev)} ${esc(ev.title)} <small>toute la journée</small></button>`).join("")}</div>` : ""}
+      ${sections}
       ${addForm("addtodo", isToday ? "Ajouter une tâche pour aujourd’hui…" : `Ajouter pour ${fmtShort(d)}…`, "todo-day", `data-day="${d}"`)}
-      ${dayTodos.length > 1 ? `<p class="fine center">Glissez une tâche par ⠿ pour la placer dans la journée.</p>` : ""}
       ${isToday && entry?.text ? "" : isToday ? `<button class="link" data-act="journal-today">✎ Écrire quelques mots sur ma journée ›</button>` : ""}
       ${section(`À faire <small>sans date</small>`, `<ul class="rows">${global.map(todoRow).join("") || `<li class="empty">Liste vide 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…", "todo-all")}`, "c3")}
       ${isToday ? consumedHtml() : ""}
@@ -519,6 +596,46 @@ function viewToday() {
           : ""
       }`,
   };
+}
+/** Choisir le moment d'une tâche. */
+function momentSheet(td) {
+  if (!td) return;
+  const cur = momentOfMin(td.pos);
+  openSheet(
+    "Quand ?",
+    `<p class="muted">${esc(td.text)}</p>
+     <div class="mo-pick">${MOMENTS.map((m) => `<button type="button" class="${cur === m.k ? "on" : ""}" data-act2="moment" data-k="${m.k}" data-t="${td.id}">${m.label}</button>`).join("")}</div>`,
+  );
+}
+function setMoment(id, k) {
+  const td = find("todos", id);
+  if (!td) return;
+  const m = MOMENTS.find((x) => x.k === k);
+  if (!m || m.base == null) return patch("todos", id, { pos: undefined });
+  // À la fin du moment choisi (après les autres tâches déjà placées là).
+  const others = tasksOfDay(td.day || today()).filter((x) => x.id !== id && x.pos != null && x.pos >= m.from && x.pos < m.to);
+  const pos = Math.min(m.to - 1, Math.max(m.base, ...others.map((x) => x.pos + 1)));
+  patch("todos", id, { pos });
+}
+/** Petite fête quand un moment (ou la journée) est bouclé. */
+function celebrate(id) {
+  const td = find("todos", id);
+  if (!td?.done || !td.day || td.day > today()) return;
+  const tasks = tasksOfDay(today());
+  if (tasks.length && tasks.every((x) => x.done)) return confetti("🎉 Journée bouclée, bravo !");
+  const k = momentOfMin(td.pos);
+  const same = tasks.filter((x) => momentOfMin(x.pos) === k);
+  if (same.length && same.every((x) => x.done)) confetti(MOMENT_DONE[k]);
+}
+function confetti(msg) {
+  toast(msg);
+  const box = document.createElement("div");
+  box.className = "confetti";
+  const colors = ["var(--pop1)", "var(--pop2)", "var(--pop3)", "var(--pop4)", "var(--pop5)", "var(--accent)"];
+  box.innerHTML = Array.from({ length: 36 }, (_, i) => `<i style="left:${Math.round(Math.random() * 100)}%;background:${colors[i % colors.length]};animation-delay:${(Math.random() * 0.25).toFixed(2)}s;transform:rotate(${Math.round(Math.random() * 360)}deg)"></i>`).join("");
+  document.body.append(box);
+  setTimeout(() => box.remove(), 1800);
+  navigator.vibrate?.([20, 40, 20]);
 }
 
 /** Le bouton + du milieu : tout ajouter depuis n'importe où. */
@@ -1272,6 +1389,7 @@ function viewPlus() {
       </div>
       <div class="pl-list">
         <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence</span><span class="chev">›</span></button>
+        <button data-act="docksheet"><span>▭</span><span class="grow">Ma barre du bas</span><span class="chev">›</span></button>
         <button data-act="more" data-id="sync"><span>↻</span><span class="grow">Synchroniser maintenant</span></button>
         <button class="danger" data-act="more" data-id="logout"><span>✕</span><span class="grow">Déconnecter ce téléphone</span></button>
       </div>
@@ -2037,6 +2155,11 @@ $sheet.addEventListener("click", (e) => {
     return epAct(t, e, k);
   }
   if (el.dataset.act2 === "close") return closeSheet();
+  if (el.dataset.act2 === "moment") {
+    closeSheet();
+    vibrate();
+    return setMoment(el.dataset.t, el.dataset.k);
+  }
   if (el.dataset.act2 === "qa") {
     const k = el.dataset.k;
     closeSheet();
@@ -2135,6 +2258,8 @@ $app.addEventListener("click", (e) => {
   const t = today();
   switch (act) {
     case "tab":
+      // Onglets qui mènent dans « Mon carnet » (projets, appart, journal, mon mois).
+      if (DOCK_ROUTE[id]) return go({ ...DOCK_ROUTE[id], editing: false }, { replace: true });
       // Toucher l'onglet où l'on est déjà : on remonte à sa page principale.
       if (id === "jour") N.jsel = null;
       if (id === N.tab) return go(id === "listes" ? { list: null, editing: false } : id === "ecrans" ? { show: null, q: "" } : id === "plus" ? { more: null, project: null } : {}, { replace: true });
@@ -2231,6 +2356,10 @@ $app.addEventListener("click", (e) => {
       LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1 };
       lsSet(LOOK_KEY, LOOK);
       return render();
+    case "todomoment":
+      return momentSheet(find("todos", id));
+    case "docksheet":
+      return dockSheet();
     case "safe-reset":
       try {
         localStorage.removeItem(LOOK_KEY);
@@ -2256,7 +2385,7 @@ $app.addEventListener("click", (e) => {
     // Aujourd'hui
     case "todo": {
       const x = find("todos", id);
-      if (x) (vibrate(), patch("todos", id, { done: !x.done, doneAt: !x.done ? t : undefined }));
+      if (x) (vibrate(), patch("todos", id, { done: !x.done, doneAt: !x.done ? t : undefined }), celebrate(id));
       return;
     }
     case "deltodo":

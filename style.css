@@ -721,3 +721,54 @@ main { padding-top: 14px; }
 .crash { padding: calc(40px + env(safe-area-inset-top)) 20px 40px; display: flex; flex-direction: column; gap: 12px; }
 .crash h1 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 34px; color: var(--accent); }
 .crash .fine { word-break: break-word; }
+
+/* ---------- Jour : la journée en 3 moments ---------- */
+.mo-top { display: flex; align-items: center; gap: 10px; }
+.mo-ring { width: 56px; height: 56px; flex: none; }
+.mo-ring circle:last-of-type { transition: stroke-dasharray .5s ease-out; }
+.mo-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mo-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.mo-acts { display: flex; align-items: center; gap: 6px; }
+.mo-day { align-self: flex-start; white-space: nowrap; border: 0; background: none; padding: 0; color: var(--ink); font-family: var(--serif); font-size: 25px; line-height: 1.05; text-align: left; }
+.mo-day small { font-size: 18px; opacity: .5; }
+.mo-cheer { font-size: 19px; color: var(--muted); line-height: 1.1; }
+.mo-streak { flex: none; padding: 6px 10px; border-radius: 999px; background: var(--surface); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.mo { --mc: var(--pop3); display: flex; flex-direction: column; gap: 8px; padding: 14px 14px; border-radius: 24px; background: color-mix(in srgb, var(--mc) 22%, var(--surface)); transition: box-shadow .3s; }
+.mo-matin { --mc: var(--pop3); }
+.mo-aprem { --mc: var(--pop1); }
+.mo-soir { --mc: var(--pop5); }
+.mo-libre { --mc: var(--pop2); background: var(--surface); border: 1.5px dashed color-mix(in srgb, var(--mc) 60%, var(--line, #ddd)); }
+.mo.complete { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mc) 70%, var(--ink)); }
+.mo-h { display: flex; justify-content: space-between; align-items: center; }
+.mo-h b { font-size: 15.5px; }
+.mo-h span { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.mo.complete .mo-h span { color: var(--ink); }
+.mo-todo { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.mo-todo .grow { font-size: 15px; }
+.mo-todo.done .grow { text-decoration: line-through; color: var(--muted); }
+.mo-move { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--muted); font-size: 16px; }
+.mo-ev { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 14px; background: var(--c, var(--surface)); color: var(--ink); font: inherit; font-size: 14.5px; text-align: left; }
+.mo-ev b { flex: none; min-width: 44px; }
+.mo-ev small { opacity: .7; }
+.mo-show { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 16px; background: #2f3a5c; color: #f3f1ff; }
+.mo-show small { display: block; opacity: .75; font-size: 12.5px; }
+.mo-empty { margin: 0; font-size: 13.5px; color: var(--muted); }
+.mo-hint { margin: 0; font-size: 12px; color: var(--muted); }
+.mo-allday { display: flex; flex-wrap: wrap; gap: 6px; }
+.mo-allday button { border: 0; border-radius: 999px; padding: 8px 12px; background: var(--c, var(--surface)); color: var(--ink); font: inherit; font-size: 13.5px; }
+.mo-allday small { opacity: .65; }
+.mo-pick { display: grid; gap: 8px; margin-top: 8px; }
+.mo-pick button { min-height: 52px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--bg) 70%, var(--surface)); color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; text-align: left; padding: 0 16px; }
+.mo-pick button.on { background: var(--accent); color: var(--accent-text); }
+.confetti { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+.confetti i { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: confetti-fall 1.5s cubic-bezier(.2, .6, .4, 1) forwards; }
+@keyframes confetti-fall { to { top: 105%; translate: calc((var(--dx, 0) * 1px)) 0; rotate: 540deg; opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } }
+
+/* ---------- Choisir les 4 onglets de la barre du bas ---------- */
+.dock-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.dock-pick label { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 12px; border-radius: 16px; background: color-mix(in srgb, var(--bg) 70%, var(--surface)); color: var(--muted); font-weight: 600; font-size: 14.5px; }
+.dock-pick label:has(input:checked) { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--ink); }
+.dock-pick input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.dock-pick label > span { display: flex; align-items: center; gap: 6px; }
+.dock-pick svg { width: 18px; height: 18px; flex: none; }
