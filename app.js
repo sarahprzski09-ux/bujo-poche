@@ -304,6 +304,9 @@ function refreshStatus() {
 }
 
 // ---------- Affichage ----------
+const HSCROLL = ".seg-s, .filters, .lst-posters, .pj-chips, .sh-acts";
+let hsMemo = {};
+let hsWhere = "";
 function render() {
   applyTheme();
   updateBadge();
@@ -318,12 +321,25 @@ function render() {
   const fab = foot.match(/<button class="fab"([^>]*)>[^<]*<\/button>/);
   const fabAttrs = fab ? fab[1].match(/data-act="[^"]*"(?: data-id="[^"]*")?/)?.[0] : null;
   if (fab) foot = foot.replace(fab[0], "");
+  // Les rangées qui défilent sur le côté (saisons, filtres…) gardent leur position quand la page se redessine.
+  const where = [N.tab, N.list, N.show, N.project, N.more, N.etab].join("|");
+  if (where === hsWhere) $app.querySelectorAll(HSCROLL).forEach((el, i) => (hsMemo[i] = el.scrollLeft));
+  else hsMemo = {};
   const tabBtn = ([k, label]) => `<button class="${N.tab === k ? "on" : ""}" data-act="tab" data-id="${k}">${ICONS[k]}<span>${label}</span></button>`;
   $app.innerHTML = `
     ${v.hero ?? pageHead(v)}
     <main class="${v.cls ?? ""}">${v.body}</main>
     ${foot}
     <nav class="dock">${TABS.slice(0, 2).map(tabBtn).join("")}<button class="dock-add" ${fabAttrs ?? 'data-act="quickadd"'} aria-label="Ajouter">+</button>${TABS.slice(2).map(tabBtn).join("")}</nav>`;
+  $app.querySelectorAll(HSCROLL).forEach((el, i) => {
+    if (hsMemo[i] != null) el.scrollLeft = hsMemo[i];
+    else {
+      // Première fois : l'élément choisi (ex. la saison en cours) bien visible.
+      const on = el.querySelector(".on");
+      if (on && on.offsetLeft + on.offsetWidth > el.clientWidth) el.scrollLeft = on.offsetLeft - 16;
+    }
+  });
+  hsWhere = where;
   if (keep) {
     const el = $app.querySelector(`[data-k="${keep.k}"]`);
     if (el) {
