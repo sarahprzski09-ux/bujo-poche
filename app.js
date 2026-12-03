@@ -1349,6 +1349,75 @@ function viewProjects() {
       ${archived.length ? `<details class="basket"><summary>Projets terminés · ${archived.length}</summary><div class="pj-grid">${archived.map((x) => card(x, false)).join("")}</div></details>` : ""}`,
   };
 }
+// ---------- Moodboard : épingles Pinterest et photos ajoutées depuis le téléphone ----------
+const PIN_FIND = /https?:\/\/(?:[a-z0-9-]+\.)*(?:pinterest\.[a-z]{2,3}(?:\.[a-z]{2})?|pin\.it)\/\S+/i;
+const pinLink = (text) => String(text ?? "").match(PIN_FIND)?.[0] ?? null;
+/** Image d'un élément du tableau : référence chiffrée, photo du téléphone (data URL), ou épingle en attente. */
+const boardPic = (src) => (src?.startsWith("data:image/") ? src : image(src));
+/** En haut à gauche du tableau de l'ordinateur (visible sans faire défiler), par-dessus le reste, un peu de travers. */
+function boardSpot(p) {
+  const items = p.board ?? [];
+  return { x: 30 + Math.round(Math.random() * 360), y: 30 + Math.round(Math.random() * 160), z: (items.length ? Math.max(...items.map((b) => b.z ?? 0)) : 0) + 1, rot: Math.round(Math.random() * 6 - 3) };
+}
+function addToBoard(p, item) {
+  vibrate();
+  put("projects", { ...p, board: [...(p.board ?? []), { id: uid(), type: "image", w: 240, frame: "polaroid", ...boardSpot(p), ...item }] });
+  document.querySelector(".collage")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  toast(item.src?.startsWith("pin:") ? "📌 Épingle ajoutée en haut du tableau : l’image arrive à la synchro de l’ordinateur" : "📷 Photo ajoutée en haut du tableau");
+}
+function pinSheet(p) {
+  openSheet(
+    "📌 Épingle Pinterest",
+    `${fld("Lien de l’épingle", `<input name="url" type="url" inputmode="url" placeholder="https://pin.it/…" required autofocus />`)}
+     <p class="fine">Dans Pinterest : Partager → Copier le lien, puis collez-le ici. L’image arrive à la synchro suivante, quand Bujo est ouvert sur l’ordinateur.</p>`,
+    {
+      submitLabel: "Ajouter",
+      submit: (f) => {
+        const l = pinLink(f.url);
+        if (!l) return alert("Ce n’est pas un lien d’épingle Pinterest (pin.it/… ou pinterest.fr/pin/…)."), false;
+        addToBoard(p, { h: 320, src: `pin:${l}` });
+      },
+    },
+  );
+}
+/** Photo de la galerie ou de l'appareil photo, réduite (JPEG ~1000 px) avant d'être ajoutée. */
+async function photoToBoard(p, file) {
+  // Lu en data URL (la page n'autorise que « data: » pour les images).
+  const url = await new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => res("");
+    r.readAsDataURL(file);
+  });
+  try {
+    const img = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = url;
+    });
+    const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext("2d");
+    g.fillStyle = "#fffaf3";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    addToBoard(p, { h: Math.round((240 * c.height) / c.width), src: c.toDataURL("image/jpeg", 0.8) });
+  } catch {
+    alert("Cette image ne s’ouvre pas.");
+  }
+}
+/** Petit message en bas de l'écran. */
+function toast(msg) {
+  document.querySelector(".toast")?.remove();
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = msg;
+  document.body.append(t);
+  setTimeout(() => t.remove(), 3200);
+}
 function viewProject(p) {
   // Les derniers ajouts d'abord (épingles en attente, photos du téléphone, puis le reste du plus récent au plus ancien).
   const fresh = (b) => (b.src?.startsWith("pin:") || b.src?.startsWith("data:") ? 1 : 0);
