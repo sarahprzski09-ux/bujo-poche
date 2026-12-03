@@ -138,7 +138,6 @@ const TABS = [
   ["agenda", "Agenda"],
   ["listes", "Listes"],
   ["ecrans", "Écrans"],
-  ["plus", "Plus"],
 ];
 const badge = `<span class="badge"><span>b</span></span>`;
 
@@ -177,16 +176,25 @@ function render() {
   const keep = a && $app.contains(a) && a.dataset.k ? { k: a.dataset.k, v: a.value, s: a.selectionStart, e: a.selectionEnd } : null;
   const view = { jour: viewToday, agenda: viewAgenda, listes: viewLists, ecrans: viewEcrans, plus: viewPlus }[N.tab] ?? viewToday;
   const v = view();
+  // Le « + » de la page (s'il y en a un) devient le bouton + du milieu de la barre ; sinon, « Ajouter… ».
+  let foot = v.foot ?? "";
+  const fab = foot.match(/<button class="fab"([^>]*)>[^<]*<\/button>/);
+  const fabAttrs = fab ? fab[1].match(/data-act="[^"]*"(?: data-id="[^"]*")?/)?.[0] : null;
+  if (fab) foot = foot.replace(fab[0], "");
+  const tabBtn = ([k, label]) => `<button class="${N.tab === k ? "on" : ""}" data-act="tab" data-id="${k}">${ICONS[k]}<span>${label}</span></button>`;
   $app.innerHTML = `
-    <header class="top">
+    ${
+      v.hero ??
+      `<header class="top">
       ${v.back ? `<button class="back" data-act="back" aria-label="Retour">‹</button>` : badge}
       <div class="titles"><h1>${esc(v.title)}</h1>${v.script ? `<span class="script">${esc(v.script)}</span>` : ""}</div>
-      <button class="icon" data-act="menu" aria-label="Menu">⋯</button>
+      <button class="icon ${N.tab === "plus" ? "on" : ""}" data-act="menu" aria-label="Plus : journal, projets, appart…">⋯</button>
     </header>
-    <div class="bar">${statusHtml()}${v.bar ?? ""}</div>
+    <div class="bar">${statusHtml()}${v.bar ?? ""}</div>`
+    }
     <main class="${v.cls ?? ""}">${v.body}</main>
-    ${v.foot ?? ""}
-    <nav class="dock">${TABS.map(([k, label]) => `<button class="${N.tab === k ? "on" : ""}" data-act="tab" data-id="${k}">${ICONS[k]}<span>${label}</span></button>`).join("")}</nav>`;
+    ${foot}
+    <nav class="dock">${TABS.slice(0, 2).map(tabBtn).join("")}<button class="dock-add" ${fabAttrs ?? 'data-act="quickadd"'} aria-label="Ajouter">+</button>${TABS.slice(2).map(tabBtn).join("")}</nav>`;
   if (keep) {
     const el = $app.querySelector(`[data-k="${keep.k}"]`);
     if (el) {
@@ -210,67 +218,170 @@ function todoRow(t) {
   const late = t.day && t.day < today() && !t.done;
   return `<li class="row ${t.done ? "done" : ""}">${tick(t.done, "todo", t.id)}<span class="grow" data-act="todotext" data-id="${t.id}">${esc(t.text)}${late ? ` <small class="late">${esc(relDays(t.day))}</small>` : ""}</span><button class="x" data-act="deltodo" data-id="${t.id}" aria-label="Retirer">✕</button></li>`;
 }
+// ---------- Jour : le fil de la journée (semaine en haut, tout dans l'ordre de la journée) ----------
+const DAY_LETTERS = ["L", "M", "M", "J", "V", "S", "D"];
+const weekOf = (d) => {
+  const mon = addDays(d, -((dateOf(d).getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+};
+const svgI = (d, w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 function viewToday() {
   const t = today();
-  const evs = eventsBetween(t, t);
-  const tomorrow = eventsBetween(addDays(t, 1), addDays(t, 1));
+  const d = N.jsel || t;
+  const isToday = d === t;
+  const week = weekOf(d);
   const todos = coll("todos");
-  const day = todos.filter((x) => x.day && ((x.day < t && !x.done) || x.day === t)).sort((a, b) => !!a.done - !!b.done || (a.day ?? "").localeCompare(b.day ?? "") || a.createdAt - b.createdAt);
+  const busy = (x) => eventsBetween(x, x).some(({ ev }) => ev.kind !== "travail") || todos.some((td) => td.day === x && !td.done);
+  const m = Number(d.slice(5, 7));
+  const hero = `<div class="fil-head">
+      <div class="fil-top">
+        <button class="fil-month" data-act="tab" data-id="agenda">${MONTHS[m - 1]} <small>›</small></button>
+        ${statusHtml()}
+        <button class="icon" data-act="menu" aria-label="Plus : journal, projets, appart…">⋯</button>
+      </div>
+      <div class="week">
+        <button class="wk-nav" data-act="jweek" data-id="-7" aria-label="Semaine précédente">‹</button>
+        ${week
+          .map(
+            (x, i) =>
+              `<button class="wd ${x === d ? "on" : ""} ${x === t ? "today" : ""}" data-act="jsel" data-id="${x}" aria-label="${esc(fmtDay(x))}"><span>${DAY_LETTERS[i]}</span><b>${Number(x.slice(8))}</b><i class="${busy(x) ? "dot" : ""}"></i></button>`,
+          )
+          .join("")}
+        <button class="wk-nav" data-act="jweek" data-id="7" aria-label="Semaine suivante">›</button>
+      </div>
+    </div>`;
+
+  // Ce qui se passe ce jour-là, dans l'ordre.
+  const evs = eventsBetween(d, d).map(({ ev }) => ev);
+  const allDay = evs.filter((ev) => !ev.start);
+  const timed = evs.filter((ev) => ev.start);
+  const morning = timed.filter((ev) => ev.start < "12:00");
+  const later = timed.filter((ev) => ev.start >= "12:00");
+  const dayTodos = todos
+    .filter((x) => (isToday ? x.day && ((x.day < t && !x.done) || x.day === t) : x.day === d))
+    .sort((a, b) => !!a.done - !!b.done || (a.day ?? "").localeCompare(b.day ?? "") || a.createdAt - b.createdAt);
+  const dotOf = (ev) => ev.color || pop(ev.pop);
+  const evItem = (ev, time) =>
+    `<span class="fl-time">${esc(time)}</span><span class="fl-rail"><i style="background:${dotOf(ev)}"></i></span>
+     <button class="fl-card ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><b>${evIcon(ev)} ${esc(ev.title)}</b>${ev.end ? `<small>jusqu’à ${esc(ev.end)}${ev.kind === "travail" ? " · travail" : ""}</small>` : ""}${ev.note ? `<small>${esc(ev.note)}</small>` : ""}</button>`;
+  const taskBlock = `<span class="fl-time">${dayTodos.length ? "" : ""}</span><span class="fl-rail"><i class="sq"></i></span>
+     <div class="fl-tasks">
+       <ul class="rows">${dayTodos.map(todoRow).join("") || `<li class="empty">${isToday ? "Rien d’obligatoire aujourd’hui" : "Aucune tâche ce jour-là"}</li>`}</ul>
+       ${addForm("addtodo", isToday ? "Ajouter pour aujourd’hui…" : `Ajouter pour ${fmtShort(d)}…`, "todo-day", `data-day="${d}"`)}
+     </div>`;
+  const shows = isToday
+    ? coll("screen")
+        .filter((x) => x.kind === "show" && x.next && aired(x.next) && !["stopped", "watch_later", "completed"].includes(x.status))
+        .sort(byRecent)
+        .slice(0, 2)
+    : [];
+  const showItems = shows
+    .map((x) => {
+      const img = image(x.poster);
+      return `<span class="fl-time">Soir</span><span class="fl-rail"><i class="dark"></i></span>
+        <div class="fl-card show" data-act="openshow-tab" data-id="${x.id}">
+          <span class="fl-poster">${img ? `<img src="${img}" alt="" />` : ""}</span>
+          <span class="grow"><b>${esc(x.title)}</b><small>${esc(epCode(x.next))} à voir</small></span>
+          <button class="fl-seen" data-act="epseen" data-id="${x.id}">✓ Vu</button>
+        </div>`;
+    })
+    .join("");
+  const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const moods = isToday
+    ? `<span class="fl-moods" role="group" aria-label="Humeur du jour">${MOODS.map((mo, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" aria-label="Humeur ${i + 1}">${mo}</button>`)
+        .reverse()
+        .join("")}</span>`
+    : `<button class="link" data-act="jsel" data-id="${t}">aujourd’hui ›</button>`;
   const global = todos.filter((x) => !x.day && (!x.done || x.doneAt === t)).sort((a, b) => !!a.done - !!b.done || (a.order ?? a.createdAt) - (b.order ?? b.createdAt));
   const logs = coll("dayLogs").filter((l) => l.date === t);
   const total = logs.reduce((s, l) => s + (l.minutes || 0), 0);
-  const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
   const maint = coll("maintenance")
-    .map((m) => ({ m, due: m.last ? addMonths(m.last, m.everyMonths || 1) : t }))
+    .map((mt) => ({ mt, due: mt.last ? addMonths(mt.last, mt.everyMonths || 1) : t }))
     .filter((x) => x.due <= addDays(t, 7))
     .sort((a, b) => a.due.localeCompare(b.due));
-  const evRow = ({ ev }) =>
-    `<li class="row ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><span class="time">${ev.start ? esc(ev.start) : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}</span></li>`;
-  const perTag = new Map();
-  for (const l of logs) perTag.set(l.tag, (perTag.get(l.tag) ?? 0) + (l.minutes || 0));
   return {
-    title: "Aujourd’hui",
-    script: fmtDay(t),
+    hero,
+    cls: "fil",
     body: `
-      ${section(
-        "Au programme",
-        `<ul class="rows">${evs.map(evRow).join("") || `<li class="empty">Rien de prévu, journée libre ✦</li>`}</ul>
-         ${tomorrow.length ? `<p class="soon">Demain : ${tomorrow.map(({ ev }) => `${ev.start ? esc(ev.start) + " " : ""}${esc(ev.title)}`).join(" · ")}</p>` : ""}`,
-        "c5",
-      )}
-      ${upNextHtml()}
-      ${consumedHtml()}
-      ${section(
-        "Humeur du jour",
-        `<div class="moods">${MOODS.map((m, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}">${m}</button>`).reverse().join("")}</div>
-         <button class="link" data-act="journal-today">${entry?.text ? "Relire / continuer ma page du jour ›" : "Écrire quelques mots ›"}</button>`,
-        "c2",
-      )}
-      ${section(
-        "À faire aujourd’hui",
-        `<ul class="rows">${day.map(todoRow).join("") || `<li class="empty">Rien d’obligatoire aujourd’hui</li>`}</ul>${addForm("addtodo", "Ajouter pour aujourd’hui…", "todo-day", 'data-day="1"')}`,
-        "c1",
-      )}
-      ${section("À faire", `<ul class="rows">${global.map(todoRow).join("") || `<li class="empty">Liste vide 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…", "todo-all")}`, "c3")}
-      ${section(
-        `Ma journée <small>${total ? fmtMin(total) : ""}</small>`,
-        `${perTag.size ? `<div class="chips">${[...perTag].map(([k, m]) => `<span class="chip" style="--c:${pop(tagOf(k).pop)}">${tagOf(k).icon} ${esc(tagOf(k).label)} · ${fmtMin(m)}</span>`).join("")}</div>` : `<p class="muted">Rien de noté pour l’instant. Le repos compte aussi ☁️</p>`}
-         <button class="btn" data-act="newlog" data-id="${t}">+ Noter une activité</button>`,
-        "c4",
-      )}
+      <div class="fl-head"><h2>${isToday ? "Aujourd’hui" : esc(fmtDay(d))}</h2>${moods}</div>
+      <div class="fl">
+        ${allDay.map((ev) => evItem(ev, "Journée")).join("")}
+        ${morning.map((ev) => evItem(ev, ev.start)).join("")}
+        ${taskBlock}
+        ${later.map((ev) => evItem(ev, ev.start)).join("")}
+        ${showItems}
+      </div>
+      ${isToday && entry?.text ? "" : isToday ? `<button class="link" data-act="journal-today">✎ Écrire quelques mots sur ma journée ›</button>` : ""}
+      ${section(`À faire <small>sans date</small>`, `<ul class="rows">${global.map(todoRow).join("") || `<li class="empty">Liste vide 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…", "todo-all")}`, "c3")}
+      ${isToday ? consumedHtml() : ""}
+      ${isToday && total ? section(`Ma journée <small>${fmtMin(total)}</small>`, `<button class="btn" data-act="newlog" data-id="${t}">+ Noter une activité</button>`, "c4") : ""}
       ${
-        maint.length
+        isToday && maint.length
           ? section(
               "À entretenir",
-              `<ul class="rows">${maint
-                .map(({ m, due }) => `<li class="row"><span class="grow">${esc(m.title)} <small class="${due < t ? "late" : "muted"}">${esc(relDays(due))}</small></span><button class="pill" data-act="maintdone" data-id="${m.id}">Fait ✓</button></li>`)
-                .join("")}</ul>`,
+              `<ul class="rows">${maint.map(({ mt, due }) => `<li class="row"><span class="grow">${esc(mt.title)} <small class="${due < t ? "late" : "muted"}">${esc(relDays(due))}</small></span><button class="pill" data-act="maintdone" data-id="${mt.id}">Fait ✓</button></li>`).join("")}</ul>`,
               "c6",
             )
           : ""
       }`,
   };
 }
+
+/** Le bouton + du milieu : tout ajouter depuis n'importe où. */
+function quickAddSheet() {
+  const b = (k, icon, label, sub) => `<button type="button" class="qa" data-act2="qa" data-k="${k}"><span class="qa-ic">${icon}</span><span><b>${label}</b><small>${sub}</small></span></button>`;
+  openSheet(
+    "Ajouter",
+    `<div class="qa-grid">
+      ${b("tache", "☐", "Une tâche", "aujourd’hui, demain…")}
+      ${b("rdv", "📅", "Un rendez-vous", "ou un rappel")}
+      ${b("vu", "🎬", "J’ai vu / lu", "film, livre, série…")}
+      ${b("activite", "⏱️", "Une activité", "ma journée")}
+      ${b("page", "📖", "Une page", "journal")}
+      ${b("liste", "🛒", "Dans une liste", "courses…")}
+    </div>`,
+  );
+}
+function newTodoSheet(day) {
+  const t = today();
+  openSheet(
+    "Nouvelle tâche",
+    `${fld("Quoi ?", `<input name="text" required autofocus placeholder="ex. Appeler la banque" />`)}
+     ${fld("Quand", radios("when", [["today", "Aujourd’hui"], ["tomorrow", "Demain"], ["", "Sans date"], ["date", "Autre jour"]], day && day !== t ? "date" : "today"))}
+     ${fld("Autre jour", `<input type="date" name="day" value="${esc(day ?? "")}" />`)}`,
+    {
+      submitLabel: "Ajouter",
+      submit: (f) => {
+        if (!f.text.trim()) return false;
+        const when = f.when === "today" ? t : f.when === "tomorrow" ? addDays(t, 1) : f.when === "date" ? f.day || t : undefined;
+        put("todos", { id: uid(), text: f.text.trim(), done: false, ...(when ? { day: when } : {}) });
+        vibrate();
+        toast(when && when !== t ? `☐ Tâche prévue ${relDays(when)}` : "☐ Tâche ajoutée");
+      },
+    },
+  );
+}
+function listPickSheet() {
+  const lists = [...coll("lists")].filter((l) => l.kind !== "gallery").sort(byOrder);
+  if (!lists.length) return toast("Aucune liste à cocher pour l’instant.");
+  openSheet(
+    "Ajouter dans une liste",
+    `${fld("Liste", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}
+     ${fld("Quoi ? (plusieurs : virgules)", `<input name="text" required autofocus autocomplete="off" />`)}`,
+    {
+      submitLabel: "Ajouter",
+      submit: (f) => {
+        const parts = f.text.split(",").map((x) => x.trim()).filter(Boolean);
+        if (!parts.length) return false;
+        let order = Date.now();
+        for (const text of parts) put("listItems", { id: uid(), listId: f.list, text, done: false, order: order++ });
+        vibrate();
+        toast(`✓ Ajouté à ${find("lists", f.list)?.name ?? "la liste"}`);
+      },
+    },
+  );
+}
+
 
 // ---------- Séries à suivre (Bingers, via l'ordinateur) ----------
 const epCode = (e) => (e ? `S${e.season} · É${e.number}` : "");
@@ -760,31 +871,44 @@ function viewShow(t) {
   const want = N.season ?? t.next?.season ?? t.furthest?.season ?? seasons[0];
   const s = seasons.includes(want) ? want : seasons[0];
   const list = eps.filter((e) => e.season === s);
-  const where = t.where?.streaming?.length ? `<p class="muted small">▶ ${esc(t.where.streaming.join(", "))}</p>` : "";
-  const head = `<div class="sh-head">${posterHtml(t, "sh-img")}<div class="sh-info">
-      <span class="tag">${esc(ST_LABEL[t.status] ?? t.status)}</span>${t.rewatching ? ` <span class="tag soft">↻ revisionnage</span>` : ""}
-      <p>${t.furthest ? `Vu jusqu’à <b>${esc(epCode(t.furthest))}</b>` : "Pas encore commencée"}</p>${where}
-      ${t.next && aired(t.next) ? `<button class="pill" data-act="epseen" data-id="${t.id}">✓ ${esc(epCode(t.next))} vu</button>` : ""}
-    </div></div>${showActs(t)}`;
-  let body;
+  const airedEps = eps.filter(aired);
+  const seenN = airedEps.filter((e) => isSeen(t, e)).length;
+  const img = image(t.poster);
+  const meta = [t.year, t.where?.streaming?.[0] ?? t.network].filter(Boolean).join(" · ");
+  const hero = `<section class="sh-hero">
+      ${img ? `<img class="sh-hero-img" src="${img}" alt="" />` : `<span class="sh-hero-img ph"></span>`}
+      <button class="sh-back" data-act="back" aria-label="Retour">${svgI('<path d="M15 5l-7 7 7 7"/>', 22)}</button>
+      <div class="sh-hero-txt">
+        <span class="sh-badge">${esc(ST_LABEL[t.status] ?? t.status)}${airedEps.length ? ` · ${seenN} / ${airedEps.length}` : ""}${t.rewatching ? " · ↻ revisionnage" : ""}</span>
+        <h1>${esc(t.title)}</h1>
+        ${meta ? `<p>${esc(String(meta))}</p>` : ""}
+      </div>
+    </section>`;
+  const big = t.next && aired(t.next) ? `<button class="sh-big" data-act="epseen" data-id="${t.id}">✓ ${esc(epCode(t.next))}${t.next.title ? ` « ${esc(t.next.title)} »` : ""} vu</button>` : t.next?.aired_at ? `<p class="sh-soon">Prochain épisode ${esc(epCode(t.next))} ${esc(relDays(t.next.aired_at.slice(0, 10)))}</p>` : "";
+  let eplist;
   if (!eps.length) {
-    body = `<p class="empty">⏳ Épisodes demandés à l’ordinateur.<br /><small>Ils arrivent en une minute ou deux si Bujo est ouvert sur l’ordinateur, sinon à sa prochaine ouverture. Touchez « à jour » en haut pour vérifier.</small></p>`;
+    eplist = `<p class="empty">⏳ Épisodes demandés à l’ordinateur.<br /><small>Ils arrivent en une minute ou deux si Bujo est ouvert sur l’ordinateur, sinon à sa prochaine ouverture.</small></p>`;
   } else {
     const unseen = list.filter((e) => aired(e) && !isSeen(t, e)).length;
-    const seenAll = list.every((e) => !aired(e) || isSeen(t, e));
-    body = `${seasons.length > 1 ? `<div class="filters">${seasons.map((n) => `<button class="${n === s ? "on" : ""}" data-act="season" data-id="${n}">Saison ${n}</button>`).join("")}</div>` : ""}
-      <ul class="rows card eps">${list
+    eplist = `${seasons.length > 1 ? `<div class="seg-s" role="tablist">${seasons.map((n) => `<button role="tab" aria-selected="${n === s}" class="${n === s ? "on" : ""}" data-act="season" data-id="${n}">${seasons.length > 4 ? `S${n}` : `Saison ${n}`}</button>`).join("")}</div>` : ""}
+      <ul class="ep-list">${list
         .map((e) => {
           const seen = isSeen(t, e);
           const fut = !aired(e);
           const isNext = t.next && cmpEp(t.next, e) === 0;
-          return `<li class="row ep ${seen ? "seen" : ""} ${fut ? "fut" : ""} ${isNext ? "next" : ""}" data-act="ep" data-s="${e.season}" data-n="${e.number}"><span class="ep-n">${e.number}</span><span class="grow">${esc(e.title || `Épisode ${e.number}`)}<small class="muted d-block">${e.aired_at ? esc(fmtShort(e.aired_at.slice(0, 10))) : ""}${isNext ? " · à voir ensuite" : ""}</small></span>${fut ? `<span class="ep-st" aria-label="pas encore sorti">⏳</span>` : `<button class="ep-tick ${seen ? "on" : ""}" data-act="eptick" data-s="${e.season}" data-n="${e.number}" aria-label="${seen ? "Vu (toucher pour décocher)" : "Marquer vu"}">${seen ? "✓" : ""}</button>`}</li>`;
+          return `<li class="ep-row ${seen ? "seen" : ""} ${fut ? "fut" : ""} ${isNext ? "next" : ""}" data-act="ep" data-s="${e.season}" data-n="${e.number}"><span class="ep-num">${e.number}</span><span class="grow"><b>${esc(e.title || `Épisode ${e.number}`)}</b>${isNext ? `<small>à voir ensuite</small>` : e.aired_at && (fut || !seen) ? `<small>${esc(fmtShort(e.aired_at.slice(0, 10)))}</small>` : ""}</span>${
+            fut ? `<span class="ep-st" aria-label="pas encore sorti">⏳</span>` : `<button class="ep-circle ${seen ? "on" : ""}" data-act="eptick" data-s="${e.season}" data-n="${e.number}" aria-label="${seen ? "Vu (toucher pour décocher)" : "Marquer vu"}">${seen ? "✓" : ""}</button>`
+          }</li>`;
         })
         .join("")}</ul>
       ${unseen ? `<button class="btn wide" data-act="seasonall" data-id="${s}">✓ Toute la saison ${s} vue</button>` : ""}
-      ${seenAll && list.length ? `<p class="fine center">Touchez le titre d’un épisode pour « revu » ou « reprendre ici ».</p>` : ""}`;
+      <p class="fine center">Touchez un épisode pour « revu » ou « reprendre la série ici ».</p>`;
   }
-  return { back: true, title: t.title, script: t.year ? String(t.year) : "série", body: head + (t.overview ? `<p class="sh-over">${esc(t.overview)}</p>` : "") + body };
+  return {
+    hero,
+    cls: "sh-page",
+    body: `${big}${showActs(t)}${eplist}${t.overview ? `<details class="sh-sum"><summary>Résumé</summary><p>${esc(t.overview)}</p></details>` : ""}`,
+  };
 }
 
 /** Une action sur un épisode : envoyée à Bingers par l'ordinateur ; ici on met à jour tout de suite. */
@@ -1635,6 +1759,17 @@ $sheet.addEventListener("click", (e) => {
     return epAct(t, e, k);
   }
   if (el.dataset.act2 === "close") return closeSheet();
+  if (el.dataset.act2 === "qa") {
+    const k = el.dataset.k;
+    closeSheet();
+    if (k === "tache") return newTodoSheet(N.tab === "jour" ? N.jsel : null);
+    if (k === "rdv") return eventSheet();
+    if (k === "vu") return consumedSheet();
+    if (k === "activite") return logSheet(null, today());
+    if (k === "page") return entrySheet();
+    if (k === "liste") return listPickSheet();
+    return;
+  }
   if (el.dataset.act2 === "showact") {
     showAct(find("screen", el.dataset.t), el.dataset.id);
     const t = find("screen", el.dataset.t);
@@ -1656,11 +1791,12 @@ $app.addEventListener("click", (e) => {
   switch (act) {
     case "tab":
       // Toucher l'onglet où l'on est déjà : on remonte à sa page principale.
+      if (id === "jour") N.jsel = null;
       if (id === N.tab) return go(id === "listes" ? { list: null, editing: false } : id === "ecrans" ? { show: null, q: "" } : id === "plus" ? { more: null, project: null } : {});
       return go({ tab: id, editing: false });
     case "back":
       if (N.tab === "listes") return go({ list: null, editing: false });
-      if (N.tab === "ecrans") return go({ show: null });
+      if (N.tab === "ecrans") return N.from && N.from !== "ecrans" ? go({ tab: N.from, from: null, show: null }) : go({ show: null });
       return N.project ? go({ project: null }) : go({ more: null });
     case "esearch":
       return;
@@ -1707,7 +1843,7 @@ $app.addEventListener("click", (e) => {
       return go({ q: "" });
     case "openshow-tab":
       askEps(id);
-      return go({ tab: "ecrans", show: id, season: null });
+      return go({ from: N.tab, tab: "ecrans", show: id, season: null });
     case "goto-ecrans":
       return go({ tab: "ecrans", etab: id, show: null });
     case "more":
@@ -1742,7 +1878,15 @@ $app.addEventListener("click", (e) => {
     case "movie":
       return movieSheet(find("screen", id));
     case "menu":
-      return menuSheet();
+      return N.tab === "plus" && !N.more ? go({ tab: "jour" }) : go({ tab: "plus", more: null, project: null });
+    case "quickadd":
+      return quickAddSheet();
+    case "jsel":
+      N.jsel = id === today() ? null : id;
+      return render();
+    case "jweek":
+      N.jsel = addDays(N.jsel || today(), Number(id));
+      return render();
     case "sync":
       return sync();
     // Aujourd'hui
@@ -1955,7 +2099,7 @@ $app.addEventListener("submit", async (e) => {
     let order = Math.max(0, ...coll("listItems").filter((i) => i.listId === N.list).map((i) => i.order ?? 0)) + 1;
     for (const text of parts) put("listItems", { id: uid(), listId: N.list, text, done: false, order: order++ });
   } else if (act === "addtodo") {
-    for (const text of parts) put("todos", { id: uid(), text, done: false, ...(f.dataset.day ? { day: today() } : {}) });
+    for (const text of parts) put("todos", { id: uid(), text, done: false, ...(f.dataset.day ? { day: f.dataset.day === "1" ? today() : f.dataset.day } : {}) });
   } else if (act === "addstep") {
     const p = find("projects", N.project);
     if (p) put("projects", { ...p, steps: [...(p.steps ?? []), ...parts.map((text) => ({ id: uid(), text, done: false }))] });
