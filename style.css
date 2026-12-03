@@ -539,3 +539,6 @@ main.sh-page { padding-top: 16px; }
 .sh-sum { padding: 4px 4px 0; }
 .sh-sum summary { font-weight: 600; cursor: pointer; }
 .sh-sum p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.chip-img { width: 22px; height: 22px; object-fit: cover; border-radius: 6px; vertical-align: -6px; margin-right: 2px; }
+.mm-thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.mm-thumbs img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 10px; }

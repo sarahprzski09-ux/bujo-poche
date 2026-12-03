@@ -101,6 +101,9 @@ const isFinished = (l, s) => {
   return s === finalOf(l) || isAgain(s);
 };
 const REACT = { fav: "★", like: "♥", dislike: "👎" };
+/** Un lien YouTube / Twitch pas encore complété par l'ordinateur : « ▶ Vidéo YouTube » en attendant son titre. */
+const VIDEO_LINK = /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be|twitch\.tv|clips\.twitch\.tv)\//i;
+const itemLabel = (text) => (VIDEO_LINK.test(String(text ?? "").trim()) ? `Vidéo ${/twitch/i.test(text) ? "Twitch" : "YouTube"} · titre à venir` : text);
 const tags = () => S.data?.tags ?? [];
 const tagOf = (key) => tags().find((t) => t.key === key) ?? { key, label: key, icon: "📌", pop: 6 };
 
@@ -523,7 +526,7 @@ function viewGallery(list, items) {
       <span class="g-img">${src ? `<img src="${src}" alt="" loading="lazy" />` : `<em>${esc(list.icon)}</em>`}${i.reaction && i.reaction !== "dislike" ? `<span class="g-react ${i.reaction}">${REACT[i.reaction]}</span>` : ""}${
         list.source === "film" || list.source === "serie" ? `<span class="g-plus ${s === "À revoir" ? "again" : isFinished(list, s) ? "seen" : ""}" data-act="gplus" data-id="${i.id}" role="button" aria-label="${s === "À revoir" ? "Remettre en Vu" : isFinished(list, s) ? "À revoir" : "Marquer vu"}">${s === "À revoir" ? "↺" : isFinished(list, s) ? "✓" : "+"}</span>` : ""
       }</span>
-      <span class="g-txt"><b>${esc(i.text)}</b>${i.meta ? `<small>${esc(i.meta)}</small>` : ""}<span class="g-foot"><span class="tag">${esc(s)}</span>${stars(i.rating)}</span></span></button>`;
+      <span class="g-txt"><b>${esc(itemLabel(i.text))}</b>${i.meta ? `<small>${esc(i.meta)}</small>` : ""}<span class="g-foot"><span class="tag">${esc(s)}</span>${stars(i.rating)}</span></span></button>`;
   };
   return {
     back: true,
@@ -1457,7 +1460,7 @@ function consumedHtml() {
   const done = coll("listItems").filter((i) => i.doneAt === t && lists.has(i.listId));
   return section(
     "Aujourd’hui j’ai vu / lu",
-    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${esc(lists.get(i.listId).icon)} ${esc(i.text)}</span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, un livre…</button>`,
+    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}</span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, un livre…</button>`,
     "c6",
   );
 }
@@ -1485,7 +1488,7 @@ function viewMonth() {
   const lists = new Map(coll("lists").map((l) => [l.id, l]));
   const byList = new Map();
   for (const i of coll("listItems").filter((i) => inM(i.doneAt) && lists.get(i.listId)?.kind === "gallery")) byList.set(i.listId, [...(byList.get(i.listId) ?? []), i]);
-  const consumed = [...byList].map(([id, items]) => `<details class="mm-list"><summary>${esc(lists.get(id).icon)} ${esc(lists.get(id).name)} <b>${items.length}</b></summary><div class="chips">${items.map((i) => `<span class="chip">${esc(i.text)}${i.rating ? ` · ${"★".repeat(i.rating)}` : ""}</span>`).join("")}</div></details>`).join("");
+  const consumed = [...byList].map(([id, items]) => `<details class="mm-list"><summary>${esc(lists.get(id).icon)} ${esc(lists.get(id).name)} <b>${items.length}</b></summary>${items.some((i) => image(i.image)) ? `<div class="mm-thumbs">${items.filter((i) => image(i.image)).slice(0, 12).map((i) => `<img src="${image(i.image)}" alt="${esc(i.text)}" title="${esc(i.text)}" />`).join("")}</div>` : ""}<div class="chips">${items.map((i) => `<span class="chip">${esc(itemLabel(i.text))}${i.rating ? ` · ${"★".repeat(i.rating)}` : ""}</span>`).join("")}</div></details>`).join("");
   // Temps noté par étiquette
   const per = new Map();
   for (const l of coll("dayLogs").filter((l) => inM(l.date))) per.set(l.tag, (per.get(l.tag) ?? 0) + (l.minutes || 0));
