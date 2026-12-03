@@ -118,12 +118,41 @@ if (N.list === "@soiree" || N.list === "@discover") (N.tab = "ecrans"), (N.etab 
 N.q = "";
 const saveNav = () => lsSet("bujo-poche-nav", { tab: N.tab, list: N.list, project: N.project, jtab: N.jtab, ptab: N.ptab, gfilter: N.gfilter, more: N.more, etab: N.etab, show: N.show, season: N.season });
 const isSoiree = () => N.tab === "ecrans" && N.etab === "soiree" && !N.show;
-const go = (p) => {
+// Historique du navigateur : le geste « retour » du téléphone revient en arrière dans l'appli.
+const NAV_KEYS = ["tab", "list", "project", "more", "show", "etab", "jtab", "ptab", "season", "from", "editing", "jsel", "rmonth"];
+const navSnap = () => Object.fromEntries(NAV_KEYS.map((k) => [k, N[k] ?? null]));
+let navIdx = 0;
+/** Va à un autre écran. Changer d'onglet ne s'empile pas (le retour remonte, il ne refait pas les onglets). */
+const go = (p, { replace = false } = {}) => {
   Object.assign(N, p);
   saveNav();
   render();
   window.scrollTo(0, 0);
+  if (replace) history.replaceState({ bujo: navSnap(), idx: navIdx }, "");
+  else history.pushState({ bujo: navSnap(), idx: ++navIdx }, "");
 };
+/** Bouton ‹ de l'appli : comme le geste retour s'il y a un écran avant, sinon remonte d'un niveau. */
+const goBack = (fallback) => (navIdx > 0 ? history.back() : go(fallback, { replace: true }));
+let ignorePop = false;
+let sheetPushed = false;
+window.addEventListener("popstate", (e) => {
+  if (ignorePop) return void (ignorePop = false);
+  // Une fenêtre ouverte : le retour la ferme d'abord.
+  if (sheetPushed && !$sheet.hidden) {
+    sheetPushed = false;
+    closeSheet(true);
+    return;
+  }
+  sheetPushed = false;
+  const st = e.state?.bujo;
+  navIdx = e.state?.idx ?? 0;
+  if (!st) return;
+  Object.assign(N, st);
+  N.editing = !!st.editing;
+  saveNav();
+  render();
+  window.scrollTo(0, 0);
+});
 
 // ---------- Icônes ----------
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -239,6 +268,23 @@ function viewLook() {
   };
 }
 
+// ---------- En-tête des écrans : arrondi, teinté, grand titre ----------
+const TINTS = { agenda: 5, listes: 2, ecrans: 6, plus: 2 };
+const MORE_TINTS = { journal: 4, projets: 6, mois: 3, look: 2 };
+function pageHead(v) {
+  const tint = N.tab === "plus" && N.more ? MORE_TINTS[N.more] ?? 2 : TINTS[N.tab] ?? 2;
+  return `<header class="ph" style="--tint:var(--pop${tint})">
+      <div class="ph-row">
+        ${v.back ? `<button class="ph-btn" data-act="back" aria-label="Retour">${svgI('<path d="M15 5l-7 7 7 7"/>', 20)}</button>` : ""}
+        <div class="ph-titles"><h1>${esc(v.title)}</h1>${v.script ? `<span class="ph-sub">${esc(v.script)}</span>` : ""}</div>
+        ${statusHtml()}
+        <button class="ph-btn ${N.tab === "plus" ? "on" : ""}" data-act="menu" aria-label="Plus : journal, projets, appart…">⋯</button>
+      </div>
+      ${v.bar ? `<div class="ph-tools">${v.bar}</div>` : ""}
+      ${v.head ?? ""}
+    </header>`;
+}
+
 // ---------- Statut de synchronisation ----------
 function statusHtml() {
   const map = {
@@ -248,6 +294,8 @@ function statusHtml() {
     idle: ["ok", pending() ? "↻ envoi…" : "✓ à jour"],
   };
   const [k, txt] = map[S.status] ?? map.idle;
+  // Tout est à jour : un simple point vert (toucher = synchroniser).
+  if (k === "ok" && !pending()) return `<button class="status dot" data-act="sync" aria-label="À jour — toucher pour synchroniser"></button>`;
   return `<button class="status ${k}" data-act="sync">${txt}</button>`;
 }
 function refreshStatus() {
@@ -271,15 +319,7 @@ function render() {
   if (fab) foot = foot.replace(fab[0], "");
   const tabBtn = ([k, label]) => `<button class="${N.tab === k ? "on" : ""}" data-act="tab" data-id="${k}">${ICONS[k]}<span>${label}</span></button>`;
   $app.innerHTML = `
-    ${
-      v.hero ??
-      `<header class="top">
-      ${v.back ? `<button class="back" data-act="back" aria-label="Retour">‹</button>` : badge}
-      <div class="titles"><h1>${esc(v.title)}</h1>${v.script ? `<span class="script">${esc(v.script)}</span>` : ""}</div>
-      <button class="icon ${N.tab === "plus" ? "on" : ""}" data-act="menu" aria-label="Plus : journal, projets, appart…">⋯</button>
-    </header>
-    <div class="bar">${statusHtml()}${v.bar ?? ""}</div>`
-    }
+    ${v.hero ?? pageHead(v)}
     <main class="${v.cls ?? ""}">${v.body}</main>
     ${foot}
     <nav class="dock">${TABS.slice(0, 2).map(tabBtn).join("")}<button class="dock-add" ${fabAttrs ?? 'data-act="quickadd"'} aria-label="Ajouter">+</button>${TABS.slice(2).map(tabBtn).join("")}</nav>`;
@@ -494,6 +534,11 @@ function upNextHtml() {
 }
 
 // ---------- Agenda ----------
+/** Un rendez-vous dans un fil (heure, point coloré, carte). */
+function filEvent(ev, time) {
+  return `<span class="fl-time">${esc(time)}</span><span class="fl-rail"><i style="background:${ev.color || pop(ev.pop)}"></i></span>
+    <button class="fl-card ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><b>${evIcon(ev)} ${esc(ev.title)}</b>${ev.end ? `<small>jusqu’à ${esc(ev.end)}${ev.kind === "travail" ? " · travail" : ""}</small>` : ""}${ev.note ? `<small>${esc(ev.note)}</small>` : ""}</button>`;
+}
 function viewAgenda() {
   const [y, m] = N.month.split("-").map(Number);
   const first = `${N.month}-01`;
@@ -504,39 +549,52 @@ function viewAgenda() {
   const evs = eventsBetween(start, end);
   const byDay = new Map();
   for (const e of evs) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]);
+  const t = today();
   const cells = [];
   for (let d = start; d <= end; d = addDays(d, 1)) {
-    const list = byDay.get(d) ?? [];
+    const list = (byDay.get(d) ?? []).filter(({ ev }) => ev.kind !== "travail");
+    const mk = markOf(d)?.marks ?? [];
     cells.push(
-      `<button class="day ${d.slice(0, 7) !== N.month ? "out" : ""} ${d === today() ? "today" : ""} ${d === N.aday ? "sel" : ""}" data-act="aday" data-id="${d}"><b>${Number(d.slice(8))}</b>${markOf(d) ? `<em>${markIcons(markOf(d).marks)}</em>` : ""}<i>${list
+      `<button class="ag-day ${d.slice(0, 7) !== N.month ? "out" : ""} ${d === t ? "today" : ""} ${d === N.aday ? "sel" : ""} ${mk.includes("vacances") ? "vac" : ""}" data-act="aday" data-id="${d}" aria-label="${esc(fmtDay(d))}"><b>${Number(d.slice(8))}</b><span class="ag-dots">${list
         .slice(0, 3)
-        .map(({ ev }) => `<u style="background:${ev.color || pop(ev.pop)}"></u>`)
-        .join("")}</i></button>`,
+        .map(({ ev }) => `<i style="background:${ev.color || pop(ev.pop)}"></i>`)
+        .join("")}${mk.length && !mk.includes("vacances") ? `<i class="mk"></i>` : ""}</span></button>`,
     );
   }
-  const sel = eventsBetween(N.aday, N.aday);
-  const soon = eventsBetween(today(), addDays(today(), 30))
+  const head = `<div class="ag-nav"><button class="ph-btn" data-act="month" data-id="-1" aria-label="Mois précédent">‹</button><b>${MONTHS[m - 1]} ${y}</b><button class="ph-btn" data-act="month" data-id="1" aria-label="Mois suivant">›</button></div>
+    <div class="ag-wk">${["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span>${x}</span>`).join("")}</div>
+    <div class="ag-grid">${cells.join("")}</div>`;
+  const d = N.aday;
+  const dayEvs = eventsBetween(d, d).map(({ ev }) => ev);
+  const dayTodos = coll("todos").filter((x) => x.day === d);
+  const soon = eventsBetween(addDays(t, 1), addDays(t, 30))
     .filter((e) => e.ev.kind !== "travail")
-    .slice(0, 20);
-  const mk = markOf(N.aday);
+    .slice(0, 12);
+  const mk = markOf(d);
   const cur = mk?.marks ?? [];
-  const marksHtml = `<div class="marks">${DAY_MARKS.map((m) => `<button class="${cur.includes(m.k) ? "on" : ""}" data-act="mark" data-id="${m.k}">${m.icon} ${esc(m.label)}</button>`).join("")}</div>
+  const marksHtml = `<div class="ag-marks">${DAY_MARKS.map((x) => `<button class="${cur.includes(x.k) ? "on" : ""}" data-act="mark" data-id="${x.k}">${x.icon} ${esc(x.label)}</button>`).join("")}</div>
     ${cur.includes("vacances") ? `<p class="fine">🌴 Vacances : le travail disparaît de ce jour.</p>` : cur.includes("malade") ? `<label class="nowork"><input type="checkbox" data-act="nowork" ${mk?.noWork ? "checked" : ""} /> Pas de travail ce jour-là</label>` : ""}`;
-  const evRow = ({ ev, date }, withDate) =>
-    `<li class="row ev" data-act="event" data-id="${ev.id}" style="${evStyle(ev)}"><span class="time">${withDate ? esc(fmtShort(date)) : ev.start ? esc(ev.start) + (ev.end ? `<br><small>${esc(ev.end)}</small>` : "") : "journée"}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}${withDate && ev.start ? ` <small class="muted">${esc(ev.start)}</small>` : ""}${ev.note && !withDate ? `<small class="muted d-block">${esc(ev.note)}</small>` : ""}</span></li>`;
   return {
     title: "Agenda",
-    script: `${MONTHS[m - 1]} ${y}`,
+    script: d === t ? "aujourd’hui" : relDays(d),
+    head,
     body: `
-      <section class="block cal">
-        <div class="cal-head"><button data-act="month" data-id="-1" aria-label="Mois précédent">‹</button><h2>${MONTHS[m - 1]} ${y}</h2><button data-act="month" data-id="1" aria-label="Mois suivant">›</button></div>
-        <div class="wk">${["L", "M", "M", "J", "V", "S", "D"].map((d) => `<span>${d}</span>`).join("")}</div>
-        <div class="grid">${cells.join("")}</div>
-        ${N.month !== today().slice(0, 7) || N.aday !== today() ? `<button class="link" data-act="agenda-today">Revenir à aujourd’hui</button>` : ""}
-      </section>
-      ${section(esc(fmtDay(N.aday)), `<ul class="rows">${sel.map((e) => evRow(e, false)).join("")}${coll("todos").filter((t) => t.day === N.aday).map(todoRow).join("")}${!sel.length && !coll("todos").some((t) => t.day === N.aday) ? `<li class="empty">Rien ce jour-là</li>` : ""}</ul>`, "c5")}
-      ${section("État du jour", marksHtml, "c4")}
-      ${section("Prochainement", `<ul class="rows">${soon.map((e) => evRow(e, true)).join("") || `<li class="empty">Rien dans les 30 jours</li>`}</ul>`, "c3")}`,
+      <div class="fl-head"><h2>${esc(fmtDay(d))}</h2>${N.month !== t.slice(0, 7) || d !== t ? `<button class="link" data-act="agenda-today">aujourd’hui ›</button>` : ""}</div>
+      ${
+        dayEvs.length || dayTodos.length
+          ? `<div class="fl">${dayEvs.map((ev) => filEvent(ev, ev.start || "Journée")).join("")}${
+              dayTodos.length ? `<span class="fl-time"></span><span class="fl-rail"><i class="sq"></i></span><div class="fl-tasks"><ul class="rows">${dayTodos.map(todoRow).join("")}</ul></div>` : ""
+            }</div>`
+          : `<p class="muted center">Rien de prévu ce jour-là.</p>`
+      }
+      <section class="card-plain"><h3>État du jour</h3>${marksHtml}</section>
+      ${
+        soon.length
+          ? `<section class="card-plain"><h3>Bientôt</h3><ul class="rows">${soon
+              .map(({ ev, date }) => `<li class="row ev" data-act="event" data-id="${ev.id}"><span class="time">${esc(fmtShort(date))}</span><span class="grow">${evIcon(ev)} ${esc(ev.title)}${ev.start ? ` <small class="muted">${esc(ev.start)}</small>` : ""}</span></li>`)
+              .join("")}</ul></section>`
+          : ""
+      }`,
     foot: `<button class="fab" data-act="newevent" aria-label="Nouvel événement">+</button>`,
   };
 }
@@ -563,10 +621,40 @@ function viewLists() {
       })
       .join("");
     const discoverTile = toSort ? `<button class="discover-tile" data-act="goto-ecrans" data-id="decouvrir"><span>✨</span><b>Découvrir</b><small>${toSort} suggestion${toSort > 1 ? "s" : ""} à trier</small></button>` : "";
+    // En vedette : la liste de courses (ou la première liste à cocher), avec un aperçu de ce qu'il reste.
+    const checks = [...lists].filter((l) => l.kind !== "gallery").sort(byOrder);
+    const star = checks.find((l) => /course/i.test(fold(l.name))) ?? checks[0];
+    const starItems = star ? coll("listItems").filter((i) => i.listId === star.id) : [];
+    const starTodo = starItems.filter((i) => !i.done).sort(byOrder);
+    const starHtml = star
+      ? `<button class="lst-star" data-act="openlist" data-id="${star.id}">
+          <span class="lst-star-top"><span class="lst-star-ic">${esc(star.icon)}</span><span class="grow"><b>${esc(star.name)}</b><small>${starTodo.length} à prendre${starItems.length - starTodo.length ? ` · ${starItems.length - starTodo.length} dans le panier` : ""}</small></span><span class="chev">›</span></span>
+          ${starTodo.length ? `<span class="lst-star-chips">${starTodo.slice(0, 5).map((i) => `<span>${esc(i.text)}</span>`).join("")}${starTodo.length > 5 ? `<span>+${starTodo.length - 5}</span>` : ""}</span>` : ""}
+        </button>`
+      : "";
+    const posters = (l) => {
+      const imgs = coll("listItems").filter((i) => i.listId === l.id && image(i.image)).sort((a, b) => (b.order ?? 0) - (a.order ?? 0)).slice(0, 2);
+      return `<button class="lst-poster" data-act="openlist" data-id="${l.id}">
+          <span class="lst-stack">${imgs.length ? imgs.map((i, k) => `<img class="s${k}" src="${image(i.image)}" alt="" />`).join("") : `<span class="s0 ph">${esc(l.icon)}</span>`}</span>
+          <b>${esc(l.name)}</b><small>${count(l)} titre${count(l) > 1 ? "s" : ""}</small>
+        </button>`;
+    };
+    const groupHtml = (g, ls) => {
+      const gal = [...ls].filter((l) => l.kind === "gallery" && l.id !== star?.id).sort(byOrder);
+      const chk = [...ls].filter((l) => l.kind !== "gallery" && l.id !== star?.id).sort(byOrder);
+      if (!gal.length && !chk.length && g) return `<section class="lst-group"><h2 data-act="group" data-id="${g.id}">${esc(g.name)} <small class="g-edit">✎</small></h2><p class="muted small">Groupe vide.</p></section>`;
+      if (!gal.length && !chk.length) return "";
+      return `<section class="lst-group">
+          <h2 ${g ? `data-act="group" data-id="${g.id}"` : ""}>${esc(g?.name ?? "Autres")} ${g ? `<small class="g-edit">✎</small>` : ""}</h2>
+          ${gal.length ? `<div class="lst-posters">${gal.map(posters).join("")}</div>` : ""}
+          ${chk.length ? `<div class="lst-tiles">${chk.map((l) => `<button class="lst-tile" data-act="openlist" data-id="${l.id}"><span>${esc(l.icon)}</span><b>${esc(l.name)}</b><small>${count(l) ? `${count(l)} à faire` : "rien à faire"}</small></button>`).join("")}</div>` : ""}
+        </section>`;
+    };
+    const body2 = starHtml + discoverTile + groups.map((g) => groupHtml(g, lists.filter((l) => l.groupId === g.id))).join("") + (orphans.length ? groupHtml(null, orphans) : "");
     return {
       title: "Listes",
-      script: "à cocher, à voir, à lire",
-      body: discoverTile + (blocks + (orphans.length ? `<section class="group"><h2>Autres</h2><div class="tiles">${tiles(orphans)}</div></section>` : "")) || `<p class="empty">Aucune liste pour l’instant : touchez + pour en créer une.</p>`,
+      script: `${lists.length} liste${lists.length > 1 ? "s" : ""}`,
+      body: body2 || `<p class="empty">Aucune liste pour l’instant : touchez + pour en créer une.</p>`,
       foot: `<button class="fab" data-act="newlist" aria-label="Nouvelle liste">+</button>`,
     };
   }
@@ -576,9 +664,12 @@ function viewLists() {
   const done = items.filter((i) => i.done).sort(byOrder);
   const row = (i) => `
     <li class="row big ${i.done ? "done" : ""}">${tick(i.done, "item", i.id)}<span class="grow" data-act="item" data-id="${i.id}">${esc(i.text)}${i.note ? `<small class="muted d-block">${esc(i.note)}</small>` : ""}</span>${N.editing ? `<button class="x" data-act="delitem" data-id="${i.id}" aria-label="Retirer">✕</button>` : ""}</li>`;
+  const pct = items.length ? Math.round((100 * done.length) / items.length) : 0;
   return {
     back: true,
     title: `${list.icon} ${list.name}`,
+    script: `${todo.length} à faire${done.length ? ` · ${done.length} coché${done.length > 1 ? "s" : ""}` : ""}`,
+    head: items.length ? `<div class="ph-progress"><span style="width:${pct}%"></span></div>` : "",
     bar: `<button class="edit ${N.editing ? "on" : ""}" data-act="edit">${N.editing ? "Terminé" : "Modifier"}</button><button class="edit" data-act="editlist" aria-label="Réglages de la liste">⚙︎ Liste</button>`,
     cls: "with-add",
     body: `
@@ -892,7 +983,7 @@ function viewEcrans() {
   const seg = `<div class="filters ec-tabs">${segs.map(([k, l]) => `<button class="${N.etab === k ? "on" : ""}" data-act="etab" data-id="${k}">${l}</button>`).join("")}</div>`;
   if (N.etab === "soiree" || N.etab === "decouvrir") {
     const v = N.etab === "soiree" ? viewSoiree() : viewDiscover();
-    return { ...v, back: false, title: "Écrans", script: N.etab === "soiree" ? "on regarde quoi ce soir ?" : v.script, body: seg + v.body };
+    return { ...v, back: false, title: "Écrans", script: N.etab === "soiree" ? "on regarde quoi ce soir ?" : v.script, head: seg, body: v.body };
   }
   const search = `<div class="search"><input type="search" data-k="esearch" data-act="esearch" value="${esc(N.q)}" placeholder="Chercher une série, un film…" autocomplete="off" enterkeyhint="search" />${N.q ? `<button data-act="eclear" aria-label="Effacer">✕</button>` : ""}</div>`;
   const waiting = coll("screenActions").length;
@@ -945,7 +1036,7 @@ function viewEcrans() {
         : "") +
       `<p class="fine center">Pour revoir des épisodes ou reprendre une série : onglet Séries, ou cherchez-la ci-dessus.</p>`;
   }
-  return { title: "Écrans", script: "séries & films", body: seg + search + note + body };
+  return { title: "Écrans", script: "séries & films", head: seg + search, body: note + body };
 }
 
 /** Pas encore d'épisodes pour cette série : on les demande à l'ordinateur. */
@@ -1097,25 +1188,28 @@ function viewPlus() {
   const mins = coll("dayLogs").filter((l) => l.date === t).reduce((s, l) => s + (l.minutes || 0), 0);
   const projects = coll("projects").filter((p) => !p.archived).length;
   const due = coll("maintenance").filter((m) => (m.last ? addMonths(m.last, m.everyMonths || 1) : t) <= t).length;
-  const tile = (id, icon, name, c, sub) => `<button class="tile" data-act="more" data-id="${id}" style="--c:${pop(c)}"><span class="ti">${icon}</span><span class="tn">${name}</span><small>${sub}</small></button>`;
+  const m = t.slice(0, 7);
+  const filmsM = coll("listItems").filter((i) => i.doneAt?.startsWith(m)).length;
+  const pagesM = coll("journal").filter((j) => j.date.startsWith(m) && (j.text?.trim() || j.boxes?.length)).length;
+  const tile = (id, icon, name, c, sub) =>
+    `<button class="pl-tile" data-act="more" data-id="${id}" style="--c:var(--pop${c})"><span class="pl-ic">${icon}</span><span><b>${name}</b><small>${sub}</small></span></button>`;
   return {
-    title: "Plus",
+    title: "Mon carnet",
     script: "tout le reste",
-    body: `<div class="tiles">
-        ${tile("journal", "📖", "Journal", 2, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page")}
-        ${tile("journee", "⏱️", "Ma journée", 4, mins ? `${fmtMin(mins)} aujourd’hui` : "noter mes activités")}
-        ${tile("projets", "✦", "Projets", 1, projects ? `${projects} en cours` : "& moodboards")}
-        ${tile("appart", "🏠", "Appart", 6, due ? `${due} entretien${due > 1 ? "s" : ""} à faire` : "entretien & garanties")}
-        ${tile("mois", "📊", "Mon mois", 5, "récap & statistiques")}
-        ${tile("look", "🎨", "Apparence", 3, "couleurs, fond, polices")}
+    body: `
+      <button class="pl-month" data-act="more" data-id="mois"><span class="pl-ic">📊</span><span class="grow"><b>Mon mois</b><small>${filmsM} vu${filmsM > 1 ? "s" : ""} ou lu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}</small></span><span class="chev">›</span></button>
+      <div class="pl-grid">
+        ${tile("journal", "📖", "Journal", 4, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page")}
+        ${tile("journee", "⏱️", "Ma journée", 3, mins ? `${fmtMin(mins)} aujourd’hui` : "noter mes activités")}
+        ${tile("projets", "✦", "Projets", 6, projects ? `${projects} en cours` : "& moodboards")}
+        ${tile("appart", "🏠", "Appart", 1, due ? `${due} entretien${due > 1 ? "s" : ""} à faire` : "entretien & garanties")}
       </div>
-      ${section(
-        "Ce téléphone",
-        `<p class="muted">Synchronisé avec Bujo sur l’ordinateur, chiffré. Contacts, argent et papiers restent sur l’ordinateur.</p>
-         <button class="btn wide" data-act="more" data-id="sync">↻ Synchroniser maintenant</button>
-         <button class="btn wide danger-soft" data-act="more" data-id="logout">Déconnecter ce téléphone</button>`,
-        "c3",
-      )}`,
+      <div class="pl-list">
+        <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence</span><span class="chev">›</span></button>
+        <button data-act="more" data-id="sync"><span>↻</span><span class="grow">Synchroniser maintenant</span></button>
+        <button class="danger" data-act="more" data-id="logout"><span>✕</span><span class="grow">Déconnecter ce téléphone</span></button>
+      </div>
+      <p class="fine center">Synchronisé avec Bujo sur l’ordinateur, chiffré. Contacts, argent et papiers restent sur l’ordinateur.</p>`,
   };
 }
 
@@ -1128,7 +1222,8 @@ function viewJournal() {
       back: true,
       title: "Journal",
       script: "mes pages",
-      body: `${seg}
+      head: seg,
+      body: `
         <button class="btn wide" data-act="newentry">✎ Nouvelle page</button>
         <div class="entries">${
           entries
@@ -1158,7 +1253,8 @@ function viewJournal() {
     back: true,
     title: "Ma journée",
     script: "ce que j’ai fait",
-    body: `${seg}
+    head: seg,
+    body: `
       <div class="daynav"><button data-act="jday" data-id="-1" aria-label="Jour précédent">‹</button><span><b>${esc(fmtDay(d))}</b>${d !== today() ? `<button class="link" data-act="jday" data-id="0">aujourd’hui</button>` : ""}</span><button data-act="jday" data-id="1" aria-label="Jour suivant">›</button></div>
       <section class="block c4">
         <h2>${total ? `${fmtMin(total)} notées` : "Rien de noté"}${rest ? ` <small>dont ${fmtMin(rest)} de repos ☁️</small>` : ""}</h2>
@@ -1186,8 +1282,9 @@ function viewProjects() {
     return {
       back: true,
       title: "Appart",
-      script: "entretien",
-      body: `${seg}<ul class="rows card">${
+      script: "entretien & garanties",
+      head: seg,
+      body: `<ul class="rows card">${
         items
           .map(
             ({ m, due }) =>
@@ -1201,138 +1298,81 @@ function viewProjects() {
   const p = find("projects", N.project);
   if (p) return viewProject(p);
   const all = coll("projects");
-  const card = (pr) => {
-    const img = (pr.board ?? []).filter((b) => b.type === "image").slice(0, 3);
+  const kindOf = (pr) => (pr.kind === "piece" ? "Pièce" : pr.kind === "creatif" ? "Créatif" : "Projet");
+  const ring = (pct) => `<svg class="pj-ring" viewBox="0 0 36 36" role="img" aria-label="${Math.round(pct * 100)} %"><circle cx="18" cy="18" r="14" fill="none" stroke="color-mix(in srgb, var(--ink) 10%, transparent)" stroke-width="4"></circle><circle cx="18" cy="18" r="14" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(pct * 88).toFixed(1)} 88" transform="rotate(-90 18 18)"></circle></svg>`;
+  const card = (pr, big) => {
+    const imgs = (pr.board ?? []).filter((b) => b.type === "image" && boardPic(b.src)).slice(0, 3);
     const steps = pr.steps ?? [];
-    const done = steps.filter((s) => s.done).length;
-    return `<button class="p-card" data-act="project" data-id="${pr.id}" style="--c:${pop(pr.pop)}">
-      <span class="p-imgs">${img.map((b) => (boardPic(b.src) ? `<img src="${boardPic(b.src)}" alt="" />` : `<i></i>`)).join("") || `<em>✦</em>`}</span>
-      <span class="p-txt"><b>${esc(pr.name)}</b><small>${pr.kind === "piece" ? "Pièce" : pr.kind === "creatif" ? "Projet créatif" : "Projet"}${steps.length ? ` · ${done}/${steps.length} étapes` : ""}</small>
-      ${steps.length ? `<span class="bar-p"><span style="width:${Math.round((100 * done) / steps.length)}%"></span></span>` : ""}</span></button>`;
+    const done = steps.filter((x) => x.done).length;
+    const sub = `${kindOf(pr)}${steps.length ? ` · ${done} / ${steps.length}` : ""}`;
+    if (big)
+      return `<button class="pj-big" data-act="project" data-id="${pr.id}" style="--c:${pop(pr.pop)}">
+          <span class="pj-collage n${imgs.length}">${imgs.map((b) => `<img src="${boardPic(b.src)}" alt="" />`).join("") || `<em>✦</em>`}</span>
+          <span class="pj-foot"><span><b>${esc(pr.name)}</b><small>${sub}${steps.length ? " étapes" : ""}</small></span>${steps.length ? ring(done / steps.length) : ""}</span>
+        </button>`;
+    return `<button class="pj-card" data-act="project" data-id="${pr.id}" style="--c:${pop(pr.pop)}"><span class="pj-img">${imgs[0] ? `<img src="${boardPic(imgs[0].src)}" alt="" />` : `<em>✦</em>`}</span><b>${esc(pr.name)}</b><small>${sub}</small></button>`;
   };
-  const active = all.filter((x) => !x.archived);
+  const active = all.filter((x) => !x.archived).sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0));
   const archived = all.filter((x) => x.archived);
   return {
     back: true,
     title: "Projets",
-    script: "& moodboards",
-    body: `${seg}<div class="projects">${active.map(card).join("") || `<p class="empty">Aucun projet pour l’instant : touchez + pour en créer un.</p>`}</div>
-      ${archived.length ? `<details class="basket"><summary>Projets terminés · ${archived.length}</summary><div class="projects">${archived.map(card).join("")}</div></details>` : ""}`,
-    foot: `<button class="fab" data-act="newproject" aria-label="Nouveau projet">+</button>`,
+    script: `${active.length} en cours`,
+    head: seg,
+    body: `${active.length ? card(active[0], true) : `<p class="empty">Aucun projet pour l’instant.</p>`}
+      ${active.length > 1 ? `<div class="pj-grid">${active.slice(1).map((x) => card(x, false)).join("")}</div>` : ""}
+      <button class="pj-new" data-act="newproject"><span>+</span>Nouveau projet</button>
+      ${archived.length ? `<details class="basket"><summary>Projets terminés · ${archived.length}</summary><div class="pj-grid">${archived.map((x) => card(x, false)).join("")}</div></details>` : ""}`,
   };
-}
-// ---------- Moodboard : épingles Pinterest et photos ajoutées depuis le téléphone ----------
-const PIN_FIND = /https?:\/\/(?:[a-z0-9-]+\.)*(?:pinterest\.[a-z]{2,3}(?:\.[a-z]{2})?|pin\.it)\/\S+/i;
-const pinLink = (text) => String(text ?? "").match(PIN_FIND)?.[0] ?? null;
-/** Image d'un élément du tableau : référence chiffrée, photo du téléphone (data URL), ou épingle en attente. */
-const boardPic = (src) => (src?.startsWith("data:image/") ? src : image(src));
-/** En haut à gauche du tableau de l'ordinateur (visible sans faire défiler), par-dessus le reste, un peu de travers. */
-function boardSpot(p) {
-  const items = p.board ?? [];
-  return { x: 30 + Math.round(Math.random() * 360), y: 30 + Math.round(Math.random() * 160), z: (items.length ? Math.max(...items.map((b) => b.z ?? 0)) : 0) + 1, rot: Math.round(Math.random() * 6 - 3) };
-}
-function addToBoard(p, item) {
-  vibrate();
-  put("projects", { ...p, board: [...(p.board ?? []), { id: uid(), type: "image", w: 240, frame: "polaroid", ...boardSpot(p), ...item }] });
-  document.querySelector(".collage")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  toast(item.src?.startsWith("pin:") ? "📌 Épingle ajoutée en haut du tableau : l’image arrive à la synchro de l’ordinateur" : "📷 Photo ajoutée en haut du tableau");
-}
-function pinSheet(p) {
-  openSheet(
-    "📌 Épingle Pinterest",
-    `${fld("Lien de l’épingle", `<input name="url" type="url" inputmode="url" placeholder="https://pin.it/…" required autofocus />`)}
-     <p class="fine">Dans Pinterest : Partager → Copier le lien, puis collez-le ici. L’image arrive à la synchro suivante, quand Bujo est ouvert sur l’ordinateur.</p>`,
-    {
-      submitLabel: "Ajouter",
-      submit: (f) => {
-        const l = pinLink(f.url);
-        if (!l) return alert("Ce n’est pas un lien d’épingle Pinterest (pin.it/… ou pinterest.fr/pin/…)."), false;
-        addToBoard(p, { h: 320, src: `pin:${l}` });
-      },
-    },
-  );
-}
-/** Photo de la galerie ou de l'appareil photo, réduite (JPEG ~1000 px) avant d'être ajoutée. */
-async function photoToBoard(p, file) {
-  // Lu en data URL (la page n'autorise que « data: » pour les images).
-  const url = await new Promise((res) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result));
-    r.onerror = () => res("");
-    r.readAsDataURL(file);
-  });
-  try {
-    const img = await new Promise((res, rej) => {
-      const im = new Image();
-      im.onload = () => res(im);
-      im.onerror = rej;
-      im.src = url;
-    });
-    const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.naturalWidth * k));
-    c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    const g = c.getContext("2d");
-    g.fillStyle = "#fffaf3";
-    g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(img, 0, 0, c.width, c.height);
-    addToBoard(p, { h: Math.round((240 * c.height) / c.width), src: c.toDataURL("image/jpeg", 0.8) });
-  } catch {
-    alert("Cette image ne s’ouvre pas.");
-  }
-}
-/** Petit message en bas de l'écran. */
-function toast(msg) {
-  document.querySelector(".toast")?.remove();
-  const t = document.createElement("div");
-  t.className = "toast";
-  t.textContent = msg;
-  document.body.append(t);
-  setTimeout(() => t.remove(), 3200);
 }
 function viewProject(p) {
   // Les derniers ajouts d'abord (épingles en attente, photos du téléphone, puis le reste du plus récent au plus ancien).
   const fresh = (b) => (b.src?.startsWith("pin:") || b.src?.startsWith("data:") ? 1 : 0);
   const board = [...(p.board ?? [])].sort((a, b) => fresh(b) - fresh(a) || (b.z ?? 0) - (a.z ?? 0));
   const steps = p.steps ?? [];
-  return {
-    back: true,
-    title: p.name,
-    script: p.kind === "piece" ? "pièce" : p.kind === "creatif" ? "projet créatif" : "projet",
-    bar: `<button class="edit" data-act="editproject">Modifier</button>`,
-    body: `
-      <div class="board-add">
-        <button class="btn" data-act="addpin">📌 Épingle</button>
-        <label class="btn">📷 Photo<input type="file" accept="image/*" data-act="addphoto" hidden /></label>
-        <button class="btn" data-act="boardnote">📝 Note</button>
-      </div>
-      ${
-        board.length
-          ? `<section class="collage">${board
-              .map((b, i) =>
-                b.type === "image"
-                  ? b.src?.startsWith("pin:")
-                    ? `<figure class="pin-wait" style="--r:${b.rot ?? 0}deg"><span>📌</span><small>Épingle en attente de l’ordinateur</small></figure>`
-                    : `<figure style="--r:${b.rot ?? (i % 2 ? 2 : -2)}deg">${boardPic(b.src) ? `<img src="${boardPic(b.src)}" alt="" loading="lazy" />` : `<span class="ph"></span>`}</figure>`
-                  : b.type === "sticker"
-                    ? `<figure class="sticker" style="--r:${b.rot ?? 0}deg">${
-                        b.sticker?.startsWith("emoji:")
-                          ? `<span class="st-emoji">${esc(b.sticker.slice(6))}</span>`
-                          : (stickerSvg(b.sticker, b.color || "#ee7a5a", b.color2 || "#f3cf6e") ?? "").replace(/id="(\w+)"/g, `id="$1-${b.id}"`).replace(/url\(#(\w+)\)/g, `url(#$1-${b.id})`)
-                      }</figure>`
-                    : `<figure class="note sh-${esc(b.shape ?? "postit")}" style="--r:${b.rot ?? 0}deg;--c:${pop(b.pop ?? 3)};${b.font ? `font-family:'${esc(b.font)}',var(--serif);` : ""}">${esc(b.text)}</figure>`,
-              )
-              .join("")}</section>`
-          : ""
-      }
-      ${section(
-        `Étapes ${steps.length ? `<small>${steps.filter((s) => s.done).length}/${steps.length}</small>` : ""}`,
-        `<ul class="rows">${steps.map((s) => `<li class="row ${s.done ? "done" : ""}">${tick(s.done, "step", s.id)}<span class="grow" data-act="step" data-id="${s.id}">${esc(s.text)}</span><button class="x" data-act="delstep" data-id="${s.id}" aria-label="Retirer">✕</button></li>`).join("") || `<li class="empty">Pas encore d’étapes</li>`}</ul>
-         ${addForm("addstep", "Ajouter une étape…", "step-add")}`,
-        "c1",
-      )}
-      ${section("Notes", `<textarea class="notes" data-k="pnotes" data-act="pnotes" rows="6" placeholder="Idées, mesures, liens…">${esc(p.notes ?? "")}</textarea>`, "c3")}`,
-  };
+  const done = steps.filter((x) => x.done).length;
+  const imgs = board.filter((b) => b.type === "image" && boardPic(b.src)).slice(0, 3);
+  const view = N.pview || (board.length ? "tableau" : "etapes");
+  const kind = p.kind === "piece" ? "Pièce" : p.kind === "creatif" ? "Projet créatif" : "Projet";
+  const hero = `<section class="pj-hero" style="--c:${pop(p.pop)}">
+      ${imgs.map((b, i) => `<img class="pj-h${i}" src="${boardPic(b.src)}" alt="" />`).join("")}
+      <button class="sh-back" data-act="back" aria-label="Retour">${svgI('<path d="M15 5l-7 7 7 7"/>', 22)}</button>
+      <div class="sh-hero-txt"><span class="sh-badge">${kind}${steps.length ? ` · ${done} / ${steps.length} étapes` : ""}</span><h1>${esc(p.name)}</h1></div>
+    </section>`;
+  const chips = `<div class="pj-chips">
+      <button class="sa on" data-act="addpin">📌 Épingle</button>
+      <label class="sa">📷 Photo<input type="file" accept="image/*" data-act="addphoto" hidden /></label>
+      <button class="sa" data-act="boardnote">📝 Note</button>
+      <button class="sa" data-act="editproject">Modifier</button>
+    </div>`;
+  const tabs = `<div class="seg-s">${[
+    ["tableau", `Tableau${board.length ? ` · ${board.length}` : ""}`],
+    ["etapes", `Étapes${steps.length ? ` · ${done}/${steps.length}` : ""}`],
+    ["notes", "Notes"],
+  ]
+    .map(([k, l]) => `<button class="${view === k ? "on" : ""}" data-act="pview" data-id="${k}">${l}</button>`)
+    .join("")}</div>`;
+  const collage = board.length
+    ? `<section class="collage">${board
+        .map((b, i) =>
+          b.type === "image"
+            ? b.src?.startsWith("pin:")
+              ? `<figure class="pin-wait" style="--r:${b.rot ?? 0}deg"><span>📌</span><small>Épingle en attente de l’ordinateur</small></figure>`
+              : `<figure style="--r:${b.rot ?? (i % 2 ? 2 : -2)}deg">${boardPic(b.src) ? `<img src="${boardPic(b.src)}" alt="" loading="lazy" />` : `<span class="ph"></span>`}</figure>`
+            : b.type === "sticker"
+              ? `<figure class="sticker" style="--r:${b.rot ?? 0}deg">${
+                  b.sticker?.startsWith("emoji:")
+                    ? `<span class="st-emoji">${esc(b.sticker.slice(6))}</span>`
+                    : (stickerSvg(b.sticker, b.color || "#ee7a5a", b.color2 || "#f3cf6e") ?? "").replace(/id="(\w+)"/g, `id="$1-${b.id}"`).replace(/url\(#(\w+)\)/g, `url(#$1-${b.id})`)
+                }</figure>`
+              : `<figure class="note sh-${esc(b.shape ?? "postit")}" style="--r:${b.rot ?? 0}deg;--c:${pop(b.pop ?? 3)};${b.font ? `font-family:'${esc(b.font)}',var(--serif);` : ""}">${esc(b.text)}</figure>`,
+        )
+        .join("")}</section>`
+    : `<p class="muted center">Le tableau est vide : ajoutez une épingle, une photo ou une note.</p>`;
+  const stepsHtml = `<ul class="rows card">${steps.map((x) => `<li class="row ${x.done ? "done" : ""}">${tick(x.done, "step", x.id)}<span class="grow" data-act="step" data-id="${x.id}">${esc(x.text)}</span><button class="x" data-act="delstep" data-id="${x.id}" aria-label="Retirer">✕</button></li>`).join("") || `<li class="empty">Pas encore d’étapes</li>`}</ul>
+    ${addForm("addstep", "Ajouter une étape…", "step-add")}`;
+  const notes = `<textarea class="notes" data-k="pnotes" data-act="pnotes" rows="10" placeholder="Idées, mesures, liens…">${esc(p.notes ?? "")}</textarea>`;
+  return { hero, cls: "sh-page", body: chips + tabs + (view === "tableau" ? collage : view === "etapes" ? stepsHtml : notes) };
 }
 
 // ---------- Écrans : favori, j'aime / pas aimé, plus tard, abandonner ----------
@@ -1402,7 +1442,7 @@ function projectSheet(p) {
         ? null
         : () => {
             remove("projects", p.id);
-            go({ project: null });
+            go({ project: null }, { replace: true });
           },
     },
   );
@@ -1459,7 +1499,7 @@ function listSheet(l) {
             const ids = coll("listItems").filter((i) => i.listId === l.id).map((i) => i.id);
             if (ids.length) remove("listItems", ids);
             remove("lists", l.id);
-            go({ list: null, editing: false });
+            go({ list: null, editing: false }, { replace: true });
           },
     },
   );
@@ -1610,6 +1650,10 @@ let sheetDelete = null;
 function openSheet(title, body, { submit, del, submitLabel = "Enregistrer" } = {}) {
   sheetSubmit = submit;
   sheetDelete = del;
+  if (!sheetPushed) {
+    sheetPushed = true;
+    history.pushState({ bujo: navSnap(), idx: navIdx, sheet: 1 }, "");
+  }
   $sheet.innerHTML = `
     <div class="veil" data-sheet="close"></div>
     <form class="sheet" data-sheet="form">
@@ -1626,11 +1670,20 @@ function openSheet(title, body, { submit, del, submitLabel = "Enregistrer" } = {
   document.body.classList.add("sheet-open");
   setTimeout(() => $sheet.querySelector("[autofocus]")?.focus(), 60);
 }
-function closeSheet() {
+function closeSheet(fromPop = false) {
   $sheet.hidden = true;
   $sheet.innerHTML = "";
   document.body.classList.remove("sheet-open");
   sheetSubmit = sheetDelete = null;
+  // Fermée par un bouton : on retire son entrée d'historique (sauf si une autre fenêtre s'ouvre juste après).
+  if (!fromPop && sheetPushed)
+    setTimeout(() => {
+      if ($sheet.hidden && sheetPushed) {
+        sheetPushed = false;
+        ignorePop = true;
+        history.back();
+      }
+    }, 0);
 }
 $sheet.addEventListener("click", (e) => {
   const el = e.target.closest("[data-sheet]");
@@ -1882,12 +1935,12 @@ $app.addEventListener("click", (e) => {
     case "tab":
       // Toucher l'onglet où l'on est déjà : on remonte à sa page principale.
       if (id === "jour") N.jsel = null;
-      if (id === N.tab) return go(id === "listes" ? { list: null, editing: false } : id === "ecrans" ? { show: null, q: "" } : id === "plus" ? { more: null, project: null } : {});
-      return go({ tab: id, editing: false });
+      if (id === N.tab) return go(id === "listes" ? { list: null, editing: false } : id === "ecrans" ? { show: null, q: "" } : id === "plus" ? { more: null, project: null } : {}, { replace: true });
+      return go({ tab: id, editing: false }, { replace: true });
     case "back":
-      if (N.tab === "listes") return go({ list: null, editing: false });
-      if (N.tab === "ecrans") return N.from && N.from !== "ecrans" ? go({ tab: N.from, from: null, show: null }) : go({ show: null });
-      return N.project ? go({ project: null }) : go({ more: null });
+      if (N.tab === "listes") return goBack({ list: null, editing: false });
+      if (N.tab === "ecrans") return goBack(N.from && N.from !== "ecrans" ? { tab: N.from, from: null, show: null } : { show: null });
+      return goBack(N.project ? { project: null } : { more: null });
     case "esearch":
       return;
     case "ecadd": {
@@ -1930,7 +1983,7 @@ $app.addEventListener("click", (e) => {
     case "addphoto":
       return;
     case "eclear":
-      return go({ q: "" });
+      return go({ q: "" }, { replace: true });
     case "openshow-tab":
       askEps(id);
       return go({ from: N.tab, tab: "ecrans", show: id, season: null });
@@ -1946,7 +1999,7 @@ $app.addEventListener("click", (e) => {
       return;
     case "etab":
       if (id === "soiree") (SO.started = false), (SO.round = 1);
-      return go({ etab: id, show: null });
+      return go({ etab: id, show: null }, { replace: true });
     case "openshow":
       askEps(id);
       return go({ show: id, season: null });
@@ -2033,14 +2086,14 @@ $app.addEventListener("click", (e) => {
     // Agenda
     case "month": {
       const d = addMonths(`${N.month}-01`, Number(id));
-      return go({ month: d.slice(0, 7), aday: d.slice(0, 7) === t.slice(0, 7) ? t : d });
+      return go({ month: d.slice(0, 7), aday: d.slice(0, 7) === t.slice(0, 7) ? t : d }, { replace: true });
     }
     case "aday":
       if (id.slice(0, 7) !== N.month) N.month = id.slice(0, 7);
       N.aday = id;
       return render();
     case "agenda-today":
-      return go({ month: t.slice(0, 7), aday: t });
+      return go({ month: t.slice(0, 7), aday: t }, { replace: true });
     case "event":
       return eventSheet(find("events", id));
     case "mark": {
@@ -2132,7 +2185,7 @@ $app.addEventListener("click", (e) => {
       return galleryItemSheet(find("lists", N.list));
     // Journal
     case "jtab":
-      return go({ jtab: id });
+      return go({ jtab: id }, { replace: true });
     case "jday":
       N.jday = id === "0" ? t : addDays(N.jday, Number(id));
       return render();
@@ -2146,9 +2199,13 @@ $app.addEventListener("click", (e) => {
       return entrySheet(find("journal", id));
     // Projets
     case "ptab":
-      return go({ ptab: id, project: null });
+      return go({ ptab: id, project: null }, { replace: true });
     case "project":
+      N.pview = null;
       return go({ project: id });
+    case "pview":
+      N.pview = id;
+      return render();
     case "step": {
       const p = find("projects", N.project);
       if (!p) return;
@@ -2272,6 +2329,7 @@ async function start() {
   bind(render, refreshStatus);
   await restore();
   render();
+  history.replaceState({ bujo: navSnap(), idx: 0 }, "");
   if (S.key) sync();
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && sync());
   window.addEventListener("online", () => sync());
