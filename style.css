@@ -1,6 +1,17 @@
 /* Bujo dans ma poche — mise en page téléphone (style carnet). Les couleurs suivent la palette choisie dans Bujo. */
 @font-face { font-family: "DM Serif Display"; src: url("dm-serif-display.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Nahla Script"; src: url("nahla-script.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bujo Fraunces"; src: url("fonts/fraunces-600.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Bujo Young Serif"; src: url("fonts/young-serif-400.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bujo Instrument"; src: url("fonts/instrument-serif-400.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bujo Shrikhand"; src: url("fonts/shrikhand-400.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bujo Cherry"; src: url("fonts/cherry-bomb-one-400.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bujo Pacifico"; src: url("fonts/pacifico-400.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bujo Quicksand"; src: url("fonts/quicksand-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Bujo Quicksand"; src: url("fonts/quicksand-700.woff2") format("woff2"); font-weight: 600 800; font-display: swap; }
+@font-face { font-family: "Bujo Quicksand Bold"; src: url("fonts/quicksand-700.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Bujo Inter"; src: url("fonts/inter-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Bujo Inter"; src: url("fonts/inter-700.woff2") format("woff2"); font-weight: 600 800; font-display: swap; }
 
 :root {
   --bg: #f8eedf;
@@ -27,7 +38,7 @@ body {
   background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
   background-size: 28px 28px;
   color: var(--ink);
-  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font: 16px/1.4 var(--sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 button, input { font: inherit; color: inherit; }
@@ -542,3 +553,28 @@ main.sh-page { padding-top: 16px; }
 .chip-img { width: 22px; height: 22px; object-fit: cover; border-radius: 6px; vertical-align: -6px; margin-right: 2px; }
 .mm-thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
 .mm-thumbs img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 10px; }
+
+/* ---------- Apparence : fond, aperçu, choix ---------- */
+html[data-bg="points"] body { background-image: radial-gradient(color-mix(in srgb, var(--ink) 22%, transparent) 1.2px, transparent 1.4px); background-size: 22px 22px; }
+html[data-bg="lignes"] body { background-image: linear-gradient(transparent 27px, var(--line) 28px); background-size: 100% 28px; }
+html[data-bg="uni"] body { background-image: none; }
+button, input, select, textarea { font-family: inherit; }
+.lk-preview { padding: 18px; border-radius: 26px; background: var(--surface); box-shadow: 0 14px 30px -24px rgba(0, 0, 0, .5); }
+.lk-preview .script { font-size: 22px; }
+.lk-preview h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 30px; color: var(--accent); }
+.lk-preview p { margin: 6px 0 10px; }
+.lk-themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lk-theme { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; border: 2px solid transparent; border-radius: 16px; background: color-mix(in srgb, var(--ink) 5%, var(--surface)); color: var(--ink); text-align: left; }
+.lk-theme b { font-size: 13px; font-weight: 600; }
+.lk-theme.on { border-color: var(--accent); background: var(--surface); }
+.lk-sw { display: flex; }
+.lk-sw i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--surface); margin-right: -6px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+.lk-dark { margin-top: 10px; }
+.lk-dark summary { font-weight: 600; padding: 6px 2px; }
+.lk-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.lk { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 14px; border: 2px solid transparent; border-radius: 14px; background: color-mix(in srgb, var(--ink) 5%, var(--surface)); color: var(--ink); font-size: 15px; }
+.lk.on { border-color: var(--accent); background: var(--surface); color: var(--accent); }
+.lk-bg { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--line); background-color: var(--bg); }
+.lk-bg[data-bg="grille"] { background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 7px 7px; }
+.lk-bg[data-bg="points"] { background-image: radial-gradient(color-mix(in srgb, var(--ink) 30%, transparent) 1px, transparent 1.2px); background-size: 6px 6px; }
+.lk-bg[data-bg="lignes"] { background-image: linear-gradient(transparent 6px, var(--line) 7px); background-size: 100% 7px; }

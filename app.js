@@ -145,13 +145,98 @@ const TABS = [
 const badge = `<span class="badge"><span>b</span></span>`;
 
 // ---------- Thème (couleurs choisies dans Bujo) ----------
+// ---------- Apparence propre à ce téléphone (couleurs, fond, polices, taille) ----------
+const LOOK_KEY = "bujo-poche-look";
+let LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1, ...lsGet(LOOK_KEY) };
+const TITLE_FONTS = [
+  ["", "DM Serif Display", '"DM Serif Display", Georgia, serif'],
+  ["fraunces", "Fraunces", '"Bujo Fraunces", Georgia, serif'],
+  ["young", "Young Serif", '"Bujo Young Serif", Georgia, serif'],
+  ["instrument", "Instrument Serif", '"Bujo Instrument", Georgia, serif'],
+  ["shrikhand", "Shrikhand", '"Bujo Shrikhand", Georgia, serif'],
+  ["cherry", "Cherry Bomb", '"Bujo Cherry", system-ui, sans-serif'],
+  ["pacifico", "Pacifico", '"Bujo Pacifico", cursive'],
+  ["quicksand", "Quicksand", '"Bujo Quicksand Bold", system-ui, sans-serif'],
+];
+const SCRIPT_FONTS = [
+  ["", "Nahla Script", '"Nahla Script", "Snell Roundhand", cursive'],
+  ["pacifico", "Pacifico", '"Bujo Pacifico", cursive'],
+  ["instrument", "Instrument Serif", '"Bujo Instrument", Georgia, serif'],
+  ["fraunces", "Fraunces", '"Bujo Fraunces", Georgia, serif'],
+];
+const TEXT_FONTS = [
+  ["", "Police du téléphone", '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif'],
+  ["inter", "Inter", '"Bujo Inter", system-ui, sans-serif'],
+  ["quicksand", "Quicksand", '"Bujo Quicksand", system-ui, sans-serif'],
+];
+const BACKGROUNDS = [
+  ["", "Quadrillé"],
+  ["points", "Points"],
+  ["lignes", "Lignes"],
+  ["uni", "Uni"],
+];
+const SIZES = [
+  [1, "Normale"],
+  [1.08, "Grande"],
+  [1.16, "Très grande"],
+];
+const fontOf = (list, k) => (list.find(([key]) => key === k) ?? list[0])[2];
 function applyTheme() {
-  const t = S.data?.theme;
-  if (!t) return;
+  const all = S.data?.prefs?.themes ?? [];
+  const t = (LOOK.theme && all.find((x) => x.key === LOOK.theme)) || S.data?.theme;
   const r = document.documentElement.style;
-  for (const [k, v] of Object.entries({ "--bg": t.bg, "--surface": t.surface, "--ink": t.ink, "--muted": t.muted, "--accent": t.accent, "--accent-text": t.accentText, "--line": t.line })) if (v) r.setProperty(k, v);
-  (t.pops || []).forEach((c, i) => r.setProperty(`--pop${i + 1}`, c));
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
+  if (t) {
+    for (const [k, v] of Object.entries({ "--bg": t.bg, "--surface": t.surface, "--ink": t.ink, "--muted": t.muted, "--accent": t.accent, "--accent-text": t.accentText, "--line": t.line })) if (v) r.setProperty(k, v);
+    (t.pops || []).forEach((c, i) => r.setProperty(`--pop${i + 1}`, c));
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
+  }
+  r.setProperty("--serif", fontOf(TITLE_FONTS, LOOK.title));
+  r.setProperty("--script", fontOf(SCRIPT_FONTS, LOOK.script));
+  r.setProperty("--sans", fontOf(TEXT_FONTS, LOOK.text));
+  document.documentElement.dataset.bg = LOOK.bg || "grille";
+  r.setProperty("zoom", String(Number(LOOK.size) || 1));
+}
+function setLook(p) {
+  LOOK = { ...LOOK, ...p };
+  lsSet(LOOK_KEY, LOOK);
+  vibrate();
+  render();
+}
+function viewLook() {
+  const all = S.data?.prefs?.themes ?? [];
+  const chip = (k, v, label, on, style = "") => `<button class="lk ${on ? "on" : ""}" data-act="look" data-k="${k}" data-v="${esc(String(v))}" style="${style}">${label}</button>`;
+  const sw = (t) => `<span class="lk-sw">${[t.bg, t.accent, t.pops?.[1], t.pops?.[2]].map((c) => `<i style="background:${esc(c ?? "")}"></i>`).join("")}</span>`;
+  const light = all.filter((t) => !t.dark);
+  const dark = all.filter((t) => t.dark);
+  return {
+    back: true,
+    title: "Apparence",
+    script: "sur ce téléphone",
+    body: `
+      <section class="lk-preview">
+        <span class="script">un petit aperçu</span>
+        <h2>Jeudi 3 décembre</h2>
+        <p>Café en terrasse, marché au soleil. Les séances de l’après-midi étaient douces.</p>
+        <div class="chips"><span class="chip" style="--c:var(--pop1)">Courses</span><span class="chip" style="--c:var(--pop3)">The Bear</span><span class="chip" style="--c:var(--pop5)">Journal</span></div>
+      </section>
+      ${section(
+        "Couleurs",
+        `<div class="lk-themes">
+          <button class="lk-theme ${!LOOK.theme ? "on" : ""}" data-act="look" data-k="theme" data-v="">${S.data?.theme ? sw(S.data.theme) : ""}<b>Comme sur l’ordinateur</b></button>
+          ${light.map((t) => `<button class="lk-theme ${LOOK.theme === t.key ? "on" : ""}" data-act="look" data-k="theme" data-v="${esc(t.key)}">${sw(t)}<b>${esc(t.label)}</b></button>`).join("")}
+        </div>
+        ${dark.length ? `<details class="lk-dark"><summary>Thèmes sombres · ${dark.length}</summary><div class="lk-themes">${dark.map((t) => `<button class="lk-theme ${LOOK.theme === t.key ? "on" : ""}" data-act="look" data-k="theme" data-v="${esc(t.key)}">${sw(t)}<b>${esc(t.label)}</b></button>`).join("")}</div></details>` : ""}
+        ${all.length ? "" : `<p class="fine">La liste des thèmes arrive à la prochaine synchro avec l’ordinateur (Bujo à jour).</p>`}`,
+        "c2",
+      )}
+      ${section("Fond", `<div class="lk-row">${BACKGROUNDS.map(([k, l]) => chip("bg", k, `<span class="lk-bg" data-bg="${k || "grille"}"></span>${l}`, (LOOK.bg || "") === k)).join("")}</div>`, "c3")}
+      ${section("Police des titres", `<div class="lk-row">${TITLE_FONTS.map(([k, l, f]) => chip("title", k, l, (LOOK.title || "") === k, `font-family:${f};font-size:17px`)).join("")}</div>`, "c1")}
+      ${section("Police manuscrite", `<div class="lk-row">${SCRIPT_FONTS.map(([k, l, f]) => chip("script", k, l, (LOOK.script || "") === k, `font-family:${f};font-size:19px`)).join("")}</div>`, "c4")}
+      ${section("Police du texte", `<div class="lk-row">${TEXT_FONTS.map(([k, l, f]) => chip("text", k, l, (LOOK.text || "") === k, `font-family:${f}`)).join("")}</div>`, "c5")}
+      ${section("Taille du texte", `<div class="lk-row">${SIZES.map(([k, l]) => chip("size", k, l, (Number(LOOK.size) || 1) === k)).join("")}</div>`, "c6")}
+      <button class="btn wide" data-act="look-reset">Revenir à l’apparence de l’ordinateur</button>
+      <p class="fine center">Ces réglages restent sur ce téléphone : l’ordinateur ne change pas.</p>`,
+  };
 }
 
 // ---------- Statut de synchronisation ----------
@@ -1006,6 +1091,7 @@ function viewPlus() {
   if (N.more === "journal") return viewJournal();
   if (N.more === "projets") return viewProjects();
   if (N.more === "mois") return viewMonth();
+  if (N.more === "look") return viewLook();
   const t = today();
   const pages = coll("journal").length;
   const mins = coll("dayLogs").filter((l) => l.date === t).reduce((s, l) => s + (l.minutes || 0), 0);
@@ -1021,6 +1107,7 @@ function viewPlus() {
         ${tile("projets", "✦", "Projets", 1, projects ? `${projects} en cours` : "& moodboards")}
         ${tile("appart", "🏠", "Appart", 6, due ? `${due} entretien${due > 1 ? "s" : ""} à faire` : "entretien & garanties")}
         ${tile("mois", "📊", "Mon mois", 5, "récap & statistiques")}
+        ${tile("look", "🎨", "Apparence", 3, "couleurs, fond, polices")}
       </div>
       ${section(
         "Ce téléphone",
@@ -1853,6 +1940,7 @@ $app.addEventListener("click", (e) => {
       if (id === "journal" || id === "journee") return go({ more: "journal", jtab: id });
       if (id === "projets" || id === "appart") return go({ more: "projets", ptab: id, project: null });
       if (id === "mois") return go({ more: "mois", rmonth: today().slice(0, 7), project: null });
+      if (id === "look") return go({ more: "look", project: null });
       if (id === "sync") return sync();
       if (id === "logout") return confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.") && forgetAll();
       return;
@@ -1882,6 +1970,12 @@ $app.addEventListener("click", (e) => {
       return movieSheet(find("screen", id));
     case "menu":
       return N.tab === "plus" && !N.more ? go({ tab: "jour" }) : go({ tab: "plus", more: null, project: null });
+    case "look":
+      return setLook({ [el.dataset.k]: el.dataset.k === "size" ? Number(el.dataset.v) : el.dataset.v });
+    case "look-reset":
+      LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1 };
+      lsSet(LOOK_KEY, LOOK);
+      return render();
     case "quickadd":
       return quickAddSheet();
     case "jsel":
