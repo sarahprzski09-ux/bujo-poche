@@ -562,11 +562,14 @@ function viewToday() {
       </section>`;
   }).join("");
   const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
-  const moods = isToday
-    ? `<span class="fl-moods" role="group" aria-label="Humeur du jour">${MOODS.map((mo, i) => `<button class="${entry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" aria-label="Humeur ${i + 1}">${mo}</button>`)
-        .reverse()
-        .join("")}</span>`
-    : `<button class="link" data-act="jsel" data-id="${t}">aujourd’hui ›</button>`;
+  // Humeur : aujourd'hui, et aussi les jours passés (pour rattraper un oubli).
+  const dEntry = coll("journal").filter((j) => j.date === d).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const moods =
+    d <= t
+      ? `<span class="fl-moods" role="group" aria-label="Humeur du ${esc(fmtDay(d))}">${MOODS.map((mo, i) => `<button class="${dEntry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${d}" aria-label="Humeur ${i + 1}">${mo}</button>`)
+          .reverse()
+          .join("")}</span>`
+      : `<button class="link" data-act="jsel" data-id="${t}">aujourd’hui ›</button>`;
   const global = todos.filter((x) => !x.day && (!x.done || x.doneAt === t)).sort((a, b) => !!a.done - !!b.done || (a.order ?? a.createdAt) - (b.order ?? b.createdAt));
   const logs = coll("dayLogs").filter((l) => l.date === t);
   const total = logs.reduce((s, l) => s + (l.minutes || 0), 0);
@@ -2411,10 +2414,12 @@ $app.addEventListener("click", (e) => {
       return;
     }
     case "mood": {
-      const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+      const day = el.dataset.day || t;
+      const entry = coll("journal").filter((j) => j.date === day).sort((a, b) => b.createdAt - a.createdAt)[0];
       const m = Number(id);
+      vibrate();
       if (entry) patch("journal", entry.id, { mood: entry.mood === m ? undefined : m });
-      else put("journal", { id: uid(), date: t, mood: m, text: "" });
+      else put("journal", { id: uid(), date: day, mood: m, text: "", createdAt: Date.now() });
       return;
     }
     case "journal-today":
