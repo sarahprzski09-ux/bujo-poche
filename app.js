@@ -984,7 +984,6 @@ function decideCard(choice, reaction) {
       image: card.image,
       status: done ? finalOf(list) : statusesOf(list)[0],
       reaction,
-      doneAt: done ? today() : undefined,
       order: Date.now(),
     });
   }
@@ -1885,8 +1884,8 @@ function consumedSheet() {
         if (!l || !text) return false;
         const it = coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(text));
         const p = { status: finalOf(l), doneAt: today() };
-        if (it) patch("listItems", it.id, p);
-        else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p });
+        if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === today() ? it.prevStatus : it.status ?? "" });
+        else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
         vibrate();
         toast(`✓ « ${text} » : ${finalOf(l).toLowerCase()} aujourd’hui`);
       },
@@ -1899,7 +1898,7 @@ function consumedHtml() {
   const done = coll("listItems").filter((i) => i.doneAt === t && lists.has(i.listId));
   return section(
     "Aujourd’hui j’ai vu / lu",
-    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}</span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, un livre…</button>`,
+    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, un livre…</button>`,
     "c6",
   );
 }
@@ -2390,6 +2389,14 @@ $app.addEventListener("click", (e) => {
       return warrantySheet();
     case "consumed":
       return consumedSheet();
+    case "unconsume": {
+      // Erreur : retiré de la journée. Ajouté par là (prevStatus « + ») → supprimé ; sinon il reprend son statut d'avant.
+      const i = find("listItems", id);
+      if (!i) return;
+      if (i.prevStatus === "+") remove("listItems", id);
+      else patch("listItems", id, { status: i.prevStatus || statusesOf(find("lists", i.listId))[0], doneAt: undefined, prevStatus: undefined });
+      return toast(`« ${itemLabel(i.text)} » retiré d’aujourd’hui`);
+    }
     case "rmonth":
       N.rmonth = id === "0" ? today().slice(0, 7) : addMonths(`${N.rmonth || today().slice(0, 7)}-01`, Number(id)).slice(0, 7);
       return render();

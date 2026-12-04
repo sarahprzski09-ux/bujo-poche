@@ -459,6 +459,7 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .mm-bar { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin: 6px 0; font-size: 14px; }
 .mm-bar i { grid-column: 1 / -1; grid-row: 2; height: 8px; border-radius: 99px; background: var(--c); min-width: 6px; }
 .mm-bar b { font-size: 13px; }
+.chip-x { border: 0; background: none; font: inherit; font-size: 16px; line-height: 1; padding: 0 0 0 6px; color: color-mix(in srgb, var(--ink) 55%, transparent); }
 .chips .chip:not([style]) { --c: var(--pop5); }
 .mm-wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); }
 
