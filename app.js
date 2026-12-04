@@ -571,7 +571,7 @@ function viewToday() {
   const logs = coll("dayLogs").filter((l) => l.date === t);
   const total = logs.reduce((s, l) => s + (l.minutes || 0), 0);
   const maint = coll("maintenance")
-    .map((mt) => ({ mt, due: mt.last ? addMonths(mt.last, mt.everyMonths || 1) : t }))
+    .map((mt) => ({ mt, due: mt.next ?? (mt.last ? addMonths(mt.last, mt.everyMonths || 1) : t) }))
     .filter((x) => x.due <= addDays(t, 7))
     .sort((a, b) => a.due.localeCompare(b.due));
   return {
@@ -1376,7 +1376,7 @@ function viewPlus() {
   const pages = coll("journal").length;
   const mins = coll("dayLogs").filter((l) => l.date === t).reduce((s, l) => s + (l.minutes || 0), 0);
   const projects = coll("projects").filter((p) => !p.archived).length;
-  const due = coll("maintenance").filter((m) => (m.last ? addMonths(m.last, m.everyMonths || 1) : t) <= t).length;
+  const due = coll("maintenance").filter((m) => (m.next ?? (m.last ? addMonths(m.last, m.everyMonths || 1) : t)) <= t).length;
   const m = t.slice(0, 7);
   const filmsM = coll("listItems").filter((i) => i.doneAt?.startsWith(m)).length;
   const pagesM = coll("journal").filter((j) => j.date.startsWith(m) && (j.text?.trim() || j.boxes?.length)).length;
@@ -1467,7 +1467,7 @@ function viewProjects() {
   if (N.ptab === "appart") {
     const t = today();
     const items = coll("maintenance")
-      .map((m) => ({ m, due: m.last ? addMonths(m.last, m.everyMonths || 1) : t }))
+      .map((m) => ({ m, due: m.next ?? (m.last ? addMonths(m.last, m.everyMonths || 1) : t) }))
       .sort((a, b) => a.due.localeCompare(b.due));
     return {
       back: true,
@@ -2119,7 +2119,7 @@ function maintSheet(m) {
      <div class="two">${fld("Tous les … mois", `<input type="number" name="every" inputmode="numeric" min="1" value="${m.everyMonths || 6}" />`)}${fld("Dernière fois", `<input type="date" name="last" value="${esc(m.last ?? "")}" />`)}</div>
      ${fld("Note", `<textarea name="note" rows="2">${esc(m.note ?? "")}</textarea>`)}`,
     {
-      submit: (f) => put("maintenance", { ...m, title: f.title.trim(), everyMonths: Math.max(1, Number(f.every) || 1), last: f.last || undefined, note: f.note.trim() || undefined }),
+      submit: (f) => put("maintenance", { ...m, title: f.title.trim(), everyMonths: Math.max(1, Number(f.every) || 1), last: f.last || undefined, next: f.last !== (m.last ?? "") ? undefined : m.next, note: f.note.trim() || undefined }),
       del: isNew ? null : () => remove("maintenance", m.id),
     },
   );
@@ -2427,7 +2427,7 @@ $app.addEventListener("click", (e) => {
     }
     case "maintdone":
       vibrate();
-      return patch("maintenance", id, { last: t });
+      return patch("maintenance", id, { last: t, next: undefined });
     case "maint":
       return maintSheet(find("maintenance", id));
     case "newmaint":
