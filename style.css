@@ -1,6 +1,9 @@
 /* Bujo dans ma poche — mise en page téléphone (style carnet). Les couleurs suivent la palette choisie dans Bujo. */
 @font-face { font-family: "DM Serif Display"; src: url("dm-serif-display.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Nahla Script"; src: url("nahla-script.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Journal Fraunces"; src: url("fonts/fraunces-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Journal Fraunces"; src: url("fonts/fraunces-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Journal Fraunces"; src: url("fonts/fraunces-600.woff2") format("woff2"); font-weight: 600 700; font-display: swap; }
 @font-face { font-family: "Bujo Fraunces"; src: url("fonts/fraunces-600.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: "Bujo Young Serif"; src: url("fonts/young-serif-400.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Bujo Instrument"; src: url("fonts/instrument-serif-400.woff2") format("woff2"); font-display: swap; }
@@ -772,3 +775,66 @@ main { padding-top: 14px; }
 .dock-pick input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
 .dock-pick label > span { display: flex; align-items: center; gap: 6px; }
 .dock-pick svg { width: 18px; height: 18px; flex: none; }
+
+/* ---------- Journal « Douce » ---------- */
+.jd-today, .jw-page { --lh: 28px; }
+.jd-today { position: relative; display: flex; border-radius: 20px; background: #fffdf8 repeating-linear-gradient(transparent 0 27px, rgba(110, 130, 180, .16) 27px 28px); box-shadow: 0 1px 2px rgba(107, 29, 42, .07), 0 16px 30px -24px rgba(107, 29, 42, .5); color: #3b2430; }
+.jd-today::before { content: ""; position: absolute; left: 56px; top: 0; bottom: 0; width: 1px; background: rgba(226, 72, 47, .28); }
+.jd-margin { width: 56px; flex: none; padding-top: 28px; display: flex; flex-direction: column; align-items: center; }
+.jd-margin b { font-family: "DM Serif Display", Georgia, serif; font-weight: 400; font-size: 26px; line-height: 28px; color: var(--accent, #e2482f); }
+.jd-margin span { font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #8a5a57; line-height: 14px; }
+.jd-main { flex: 1; min-width: 0; padding-top: 28px; }
+.jd-text { display: block; width: 100%; border: 0; background: none; padding: 0 14px 0 12px; text-align: left; font-family: "Journal Fraunces", Georgia, serif; font-size: 15.5px; line-height: 28px; color: inherit; min-height: 28px; }
+.jd-text p, .jd-text ul, .jf-b p, .jf-b ul, .jd-text h3, .jf-b h3 { margin: 0; }
+.jd-text ul, .jf-b ul { padding-left: 1.2em; }
+.jd-text h3 { font-family: "DM Serif Display", Georgia, serif; font-weight: 400; font-size: 19px; color: var(--accent, #e2482f); line-height: 28px; }
+.jd-text mark, .jf-b mark { background: rgba(243, 207, 110, .7); color: inherit; border-radius: 3px; padding: 0 2px; }
+.jd-ph { color: #a0807b; font-style: italic; }
+.jd-moods { display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 10px 4px; }
+.jd-moods button { border: 0; background: none; padding: 0 3px; font-size: 18px; filter: grayscale(1); opacity: .38; }
+.jd-moods button.on { filter: none; opacity: 1; transform: scale(1.1); }
+.jd-moods span { margin-left: 6px; font-size: 11.5px; color: #8a5a57; }
+.jd-under { display: flex; justify-content: flex-end; margin: 6px 4px 18px; }
+.jd-under .link { border: 0; background: none; padding: 4px; font-size: 13px; color: var(--muted, #8a5a57); text-decoration: underline; text-underline-offset: 3px; }
+.jd-bar { display: flex; align-items: baseline; gap: 12px; padding-bottom: 5px; margin-bottom: 12px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
+.jd-bar h2 { margin: 0; font-family: "DM Serif Display", Georgia, serif; font-weight: 400; font-size: 18px; }
+.jd-bar .sp { flex: 1; }
+.jd-bar button { border: 0; background: none; padding: 3px 0; font-size: 12.5px; color: var(--muted, #8a5a57); }
+.jd-bar button.on { color: var(--ink); font-weight: 700; box-shadow: inset 0 -1.5px 0 var(--accent, #e2482f); }
+.jd-bar select { border: 0; background: none; font-size: 12.5px; color: var(--muted, #8a5a57); padding: 0; }
+.jd-grid { columns: 2; column-gap: 10px; }
+.jd-grid > * { break-inside: avoid; margin-bottom: 10px; }
+.jf { display: block; width: 100%; padding: 0; border: 0; text-align: left; border-radius: 16px; overflow: hidden; background: #fffdf8; box-shadow: 0 1px 1px rgba(107, 29, 42, .05), 0 8px 16px -12px rgba(107, 29, 42, .5); color: #3b2430; }
+.jf-h { display: flex; align-items: center; gap: 8px; padding: 8px 12px 7px; background: color-mix(in srgb, var(--mc) 26%, #fffdf8); }
+.jf-h b { font-family: "DM Serif Display", Georgia, serif; font-weight: 400; font-size: 20px; line-height: 1; color: #6b1d2a; }
+.jf-h > span:not(.sp):not(.jf-m) { font-size: 9px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #8a5a57; line-height: 1.25; }
+.jf-h .sp { flex: 1; }
+.jf-m { font-size: 14px; }
+.jf-b { display: block; padding: 6px 12px 11px; font-family: "Journal Fraunces", Georgia, serif; font-size: 13.5px; line-height: 1.55; overflow-wrap: break-word; }
+.jf-b h3 { font-family: "DM Serif Display", Georgia, serif; font-weight: 400; font-size: 16px; line-height: 1.3; color: var(--accent, #e2482f); }
+.jf-box { display: block; margin-top: 5px; padding-top: 5px; border-top: 1px dashed rgba(107, 29, 42, .15); }
+.jf-st { float: right; display: flex; margin: 0 0 2px 6px; }
+.jf-st > span { width: 28px; height: 28px; display: grid; place-items: center; }
+.jf-st svg { width: 100%; height: 100%; }
+.jf-st .e-emoji { font-size: 22px; }
+.jd-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.jd-tag { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border-radius: 999px; border: 0; background: rgba(255, 253, 248, .75); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); font-size: 11.5px; color: var(--muted, #8a5a57); }
+.jd-tag i { width: 7px; height: 7px; border-radius: 50%; }
+/* La page d'écriture (plus un formulaire) */
+.jw { display: flex; flex-direction: column; gap: 10px; }
+.jw-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.jw-top input[type="date"] { border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 999px; padding: 7px 12px; font-size: 14px; color: var(--ink); }
+.jw-top .radios.jw-moods { gap: 0; flex-wrap: nowrap; }
+.jw-top .radios.jw-moods span { font-size: 20px; padding: 2px 5px; background: none !important; box-shadow: none !important; filter: grayscale(1); opacity: .4; }
+.jw-top .radios.jw-moods input:checked + span { filter: none; opacity: 1; transform: scale(1.12); }
+.jw-page { border-radius: 18px; padding: 14px 0 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); background-color: #fffdf8; color: #3b2430; }
+.jw-page.paper-lignes { background: #fffdf8 repeating-linear-gradient(transparent 0 27px, rgba(110, 130, 180, .18) 27px 28px) 0 14px; }
+.jw-page.paper-rose { background: #fde8ea repeating-linear-gradient(transparent 0 27px, rgba(220, 120, 140, .25) 27px 28px) 0 14px; }
+.jw-page.paper-carreaux { background: #fffdf8 linear-gradient(rgba(110, 130, 180, .18) 1px, transparent 1px) 0 0 / 18px 18px, #fffdf8 linear-gradient(90deg, rgba(110, 130, 180, .18) 1px, transparent 1px) 0 0 / 18px 18px; }
+.jw-page.paper-points { background: #fffdf8 radial-gradient(rgba(90, 80, 100, .3) 1.1px, transparent 1.3px) 0 0 / 18px 18px; }
+.jw-page.paper-kraft { background-color: #e5cfa8; }
+.sheet .jw-page textarea { display: block; width: 100%; min-height: 46vh; box-sizing: border-box; border: 0; outline: none; background: transparent; padding: 0 16px 14px; font-family: "Journal Fraunces", Georgia, serif; font-size: 16px; line-height: 28px; color: inherit; resize: none; }
+.jw-tools { display: flex; gap: 4px; justify-content: space-between; }
+.jw-tools button { border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 12px; padding: 8px 10px; font-size: 13px; color: var(--ink); flex: 1; }
+.jw-hl { background: linear-gradient(transparent 55%, rgba(243, 207, 110, .8) 55%); }
+.jw-more summary { font-size: 13px; color: var(--muted, #8a5a57); padding: 4px 2px; }

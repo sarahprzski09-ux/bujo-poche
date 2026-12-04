@@ -41,6 +41,36 @@ const relDays = (iso) => {
 const norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const MOODS = ["😣", "😕", "😐", "🙂", "😄"];
+const MOOD_COLORS = ["#d9675a", "#efa070", "#f0cf72", "#b7cf8c", "#7fae74"];
+const MOOD_WORDS = ["pas terrible", "bof", "moyen", "plutôt bien", "super"];
+const WD_SHORT = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
+const MONTHS_SHORT_FR = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+/** Une page « juste une humeur » : rien d'écrit, rien de collé. */
+const onlyMood = (j) => !(j.text ?? "").trim() && !j.stickers?.length && !(j.boxes ?? []).some((b) => b.text?.trim());
+/** Mise en forme légère du journal : **gras**, *italique*, ==surligné==, « # titre », « - liste ». */
+function richHtml(text) {
+  const inline = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/==([^=]+)==/g, "<mark>$1</mark>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>");
+  let out = "";
+  let list = [];
+  const flush = () => (list.length && (out += `<ul>${list.map((l) => `<li>${inline(l)}</li>`).join("")}</ul>`), (list = []));
+  for (const line of String(text ?? "").split("\n")) {
+    if (/^\s*[-•]\s+/.test(line)) list.push(line.replace(/^\s*[-•]\s+/, ""));
+    else {
+      flush();
+      out += /^#\s+/.test(line) ? `<h3>${inline(line.replace(/^#\s+/, ""))}</h3>` : line.trim() ? `<p>${inline(line)}</p>` : "";
+    }
+  }
+  flush();
+  return out;
+}
+/** Les stickers d'une page, en petit, à droite de la fiche. */
+const stickersMini = (j) =>
+  (j.stickers ?? []).length
+    ? `<span class="jf-st">${j.stickers
+        .slice(0, 3)
+        .map((st) => `<span style="transform:rotate(${Number(st.rot) || 0}deg)">${st.sticker?.startsWith("emoji:") ? `<span class="e-emoji">${esc(st.sticker.slice(6))}</span>` : (stickerSvg(st.sticker, st.color || "#ee7a5a", st.color2 || "#f3cf6e") ?? "").replace(/id="(\w+)"/g, `id="$1-m${st.id}"`).replace(/url\(#(\w+)\)/g, `url(#$1-m${st.id})`)}</span>`)
+        .join("")}</span>`
+    : "";
 const pop = (n) => `var(--pop${n || 1})`;
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 const vibrate = () => navigator.vibrate && navigator.vibrate(8);
@@ -1410,31 +1440,51 @@ function viewPlus() {
 function viewJournal() {
   const seg = `<div class="seg"><button class="${N.jtab === "journee" ? "on" : ""}" data-act="jtab" data-id="journee">Ma journée</button><button class="${N.jtab === "journal" ? "on" : ""}" data-act="jtab" data-id="journal">Journal</button></div>`;
   if (N.jtab === "journal") {
-    const entries = [...coll("journal")].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+    const t = today();
+    const all = [...coll("journal")].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+    const mine = all.find((j) => j.date === t);
+    const past = all.filter((j) => j !== mine);
+    const months = [...new Set(past.map((j) => j.date.slice(0, 7)))];
+    const sel = months.includes(N.jmonth) ? N.jmonth : months[0];
+    const shown = past.filter((j) => j.date.startsWith(sel ?? "-"));
+    const d = new Date(t + "T12:00:00");
+    // Les jours « juste une humeur » qui se suivent deviennent une rangée de petites étiquettes.
+    const items = [];
+    for (const j of shown) {
+      const last = items[items.length - 1];
+      if (onlyMood(j)) Array.isArray(last) ? last.push(j) : items.push([j]);
+      else items.push(j);
+    }
+    const fiche = (j) => {
+      const jd = new Date(j.date + "T12:00:00");
+      return `<button class="jf" data-act="entry" data-id="${j.id}" style="--mc:${j.mood ? MOOD_COLORS[j.mood - 1] : "#e6d6c8"}"><span class="jf-h"><b>${jd.getDate()}</b><span>${WD_SHORT[jd.getDay()]}<br>${MONTHS_SHORT_FR[jd.getMonth()]}</span><span class="sp"></span>${j.mood ? `<span class="jf-m">${MOODS[j.mood - 1]}</span>` : ""}</span><span class="jf-b" style="${j.font ? `font-family:'${esc(j.font)}',var(--serif);` : ""}${j.ink ? `color:${esc(j.ink)};` : ""}">${stickersMini(j)}${richHtml(j.text)}${(j.boxes ?? []).filter((x) => x.text?.trim()).map((x) => `<span class="jf-box">${richHtml(x.text)}</span>`).join("")}</span></button>`;
+    };
     return {
       back: true,
       title: "Journal",
       script: "mes pages",
       head: seg,
       body: `
-        <button class="btn wide" data-act="newentry">✎ Nouvelle page</button>
-        <div class="entries">${
-          entries
-            .map(
-              (j) =>
-                `<button class="entry paper-${esc(j.paper ?? "lignes")}" data-act="entry" data-id="${j.id}" style="${j.font ? `font-family:'${esc(j.font)}',var(--serif);` : ""}${j.align ? `text-align:${esc(j.align)};` : ""}${j.ink ? `color:${esc(j.ink)};` : ""}"><span class="e-head"><b>${esc(fmtDay(j.date))}</b>${j.mood ? `<span class="e-mood">${MOODS[j.mood - 1]}</span>` : ""}</span>${j.text ? `<span class="e-text">${esc(j.text.replace(/\*\*|==|^#\s+/gm, "").replace(/(^|\s)\*(\S[^*]*)\*/g, "$1$2"))}</span>` : ""}${(j.stickers ?? [])
-                  .map(
-                    (st) =>
-                      `<span class="e-st" style="left:${Number(st.x) || 0}%;top:${Number(st.y) || 0}%;width:${Math.round((Number(st.w) || 60) * 0.6)}px;transform:rotate(${Number(st.rot) || 0}deg)">${
-                        st.sticker?.startsWith("emoji:") ? `<span class="e-emoji">${esc(st.sticker.slice(6))}</span>` : (stickerSvg(st.sticker, st.color || "#ee7a5a", st.color2 || "#f3cf6e") ?? "").replace(/id="(\w+)"/g, `id="$1-${st.id}"`).replace(/url\(#(\w+)\)/g, `url(#$1-${st.id})`)
-                      }</span>`,
-                  )
-                  .join("")}${(j.boxes ?? [])
-                  .filter((b) => b.text?.trim())
-                  .map((b) => `<span class="e-box" style="left:${Number(b.x) || 0}%;top:${Number(b.y) || 0}%;width:${Math.round((Number(b.w) || 200) * 0.6)}px;transform:rotate(${Number(b.rot) || 0}deg)">${esc(b.text.replace(/\*\*|==|^#\s+/gm, "").replace(/(^|\s)\*(\S[^*]*)\*/g, "$1$2"))}</span>`)
-                  .join("")}</button>`,
+        <section class="jd-today">
+          <div class="jd-margin"><b>${d.getDate()}</b><span>${WD_SHORT[d.getDay()]}</span><span>${MONTHS_SHORT_FR[d.getMonth()]}</span></div>
+          <div class="jd-main">
+            <button class="jd-text" data-act="journal-today">${mine && mine.text.trim() ? richHtml(mine.text) : `<span class="jd-ph">Comment ça va aujourd’hui ? Touche ici pour écrire…</span>`}</button>
+            <div class="jd-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}">${m}</button>`).join("")}${mine?.mood ? `<span>${MOOD_WORDS[mine.mood - 1]}</span>` : ""}</div>
+          </div>
+        </section>
+        <div class="jd-under"><button class="link" data-act="newentry">+ une page pour un autre jour</button></div>
+        <div class="jd-bar"><h2>Les jours d’avant</h2><span class="sp"></span>${months
+          .slice(0, 4)
+          .map((m) => `<button class="${m === sel ? "on" : ""}" data-act="jmonth" data-id="${m}">${MONTHS_SHORT_FR[Number(m.slice(5)) - 1]}</button>`)
+          .join("")}${months.length > 4 ? `<select data-act-change="jmonth">${months.slice(4).map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${MONTHS_SHORT_FR[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join("")}<option value="" ${months.slice(4).includes(sel) ? "" : "selected"}>plus tôt…</option></select>` : ""}</div>
+        <div class="jd-grid">${
+          items
+            .map((it) =>
+              Array.isArray(it)
+                ? `<div class="jd-tags">${it.map((j) => `<button class="jd-tag" data-act="entry" data-id="${j.id}"><i style="background:${j.mood ? MOOD_COLORS[j.mood - 1] : "var(--muted)"}"></i>${WD_SHORT[new Date(j.date + "T12:00:00").getDay()]} ${Number(j.date.slice(8))} ${j.mood ? MOODS[j.mood - 1] : ""}</button>`).join("")}</div>`
+                : fiche(it),
             )
-            .join("") || `<p class="empty">Aucune page pour l’instant.</p>`
+            .join("") || `<p class="empty">Les pages écrites s’afficheront ici.</p>`
         }</div>`,
     };
   }
@@ -1948,6 +1998,26 @@ function closeSheet(fromPop = false) {
     }, 0);
 }
 $sheet.addEventListener("click", (e) => {
+  const jw = e.target.closest("[data-jw]");
+  if (jw) {
+    const ta = $sheet.querySelector('.jw-page textarea[name="text"]');
+    const k = jw.dataset.jw;
+    const { selectionStart: a, selectionEnd: b, value } = ta;
+    if (k.endsWith(" ")) {
+      const start = value.lastIndexOf("\n", a - 1) + 1;
+      const has = value.startsWith(k, start);
+      ta.value = has ? value.slice(0, start) + value.slice(start + k.length) : value.slice(0, start) + k + value.slice(start);
+      const c = a + (has ? -k.length : k.length);
+      ta.focus();
+      ta.setSelectionRange(c, c);
+    } else {
+      const sel = value.slice(a, b) || "texte";
+      ta.value = value.slice(0, a) + k + sel + k + value.slice(b);
+      ta.focus();
+      ta.setSelectionRange(a + k.length, a + k.length + sel.length);
+    }
+    return;
+  }
   const el = e.target.closest("[data-sheet]");
   if (!el) return;
   if (el.dataset.sheet === "close") closeSheet();
@@ -2050,19 +2120,28 @@ function logSheet(log, date) {
 function entrySheet(j) {
   const isNew = !j;
   j = j ?? { id: uid(), date: today(), text: "" };
+  const d = new Date(j.date + "T12:00:00");
   openSheet(
-    isNew ? "Nouvelle page" : "Ma page",
-    `<div class="two">${fld("Date", `<input type="date" name="date" value="${esc(j.date)}" required />`)}</div>
-     ${radios("mood", [["", "–"], ...MOODS.map((m, i) => [i + 1, m]).reverse()], j.mood ?? "", "moods-r")}
-     <textarea name="text" rows="11" class="paper" placeholder="Ce que j’ai envie de garder de cette journée…" ${isNew ? "autofocus" : ""}>${esc(j.text)}</textarea>
-     ${fld("Papier", radios("paper", [["lignes", "Lignes"], ["carreaux", "Carreaux"], ["points", "Pointillés"], ["uni", "Uni"], ["kraft", "Kraft"], ["rose", "Rose"]], j.paper ?? "lignes"))}
-     ${fld("Encre", radios("ink", ["", "#2b1d1f", "#3e4a89", "#7a2638", "#3f6b4f", "#8a5a00", "#6d4c9b"].map((c) => [c, "", `--c:${c || "var(--ink)"}`]), j.ink ?? "", "pops"))}
-     ${(j.boxes ?? []).map((b, i) => fld(`Zone de texte ${i + 1}`, `<textarea name="box-${esc(b.id)}" rows="3" class="paper">${esc(b.text)}</textarea>`)).join("")}`,
+    isNew ? "Nouvelle page" : `${WD_SHORT[d.getDay()]}. ${d.getDate()} ${MONTHS_SHORT_FR[d.getMonth()]}`,
+    `<div class="jw">
+       <div class="jw-top"><input type="date" name="date" value="${esc(j.date)}" required aria-label="Date" />${radios("mood", [["", "–"], ...MOODS.map((m, i) => [i + 1, m])], j.mood ?? "", "moods-r jw-moods")}</div>
+       <div class="jw-page paper-${esc(j.paper ?? "lignes")}" style="${j.font ? `font-family:'${esc(j.font)}',var(--serif);` : ""}${j.ink ? `color:${esc(j.ink)};` : ""}">
+         <textarea name="text" placeholder="Ce que j’ai envie de garder de cette journée…" ${isNew || !j.text ? "autofocus" : ""}>${esc(j.text)}</textarea>
+       </div>
+       <div class="jw-tools">${[["**", "<b>B</b>", "Gras"], ["*", "<i>I</i>", "Italique"], ["==", '<span class="jw-hl">surligner</span>', "Surligner"], ["# ", "Titre", "Titre"], ["- ", "• liste", "Liste"]]
+         .map(([k, lb, t]) => `<button type="button" data-jw="${esc(k)}" aria-label="${t}">${lb}</button>`)
+         .join("")}</div>
+       ${(j.boxes ?? []).map((b, i) => fld(`Zone de texte ${i + 1}`, `<textarea name="box-${esc(b.id)}" rows="3" class="paper">${esc(b.text)}</textarea>`)).join("")}
+       <details class="jw-more"><summary>Papier et encre</summary>
+         ${fld("Papier", radios("paper", [["lignes", "Lignes"], ["carreaux", "Carreaux"], ["points", "Pointillés"], ["uni", "Uni"], ["kraft", "Kraft"], ["rose", "Rose"]], j.paper ?? "lignes"))}
+         ${fld("Encre", radios("ink", ["", "#2b1d1f", "#3e4a89", "#7a2638", "#3f6b4f", "#8a5a00", "#6d4c9b"].map((c) => [c, "", `--c:${c || "var(--ink)"}`]), j.ink ?? "", "pops"))}
+       </details>
+     </div>`,
     {
       submit: (f) => {
-        if (!f.text.trim() && !f.mood && !(j.boxes ?? []).some((b) => (f[`box-${b.id}`] ?? "").trim())) return;
+        if (!f.text.trim() && !f.mood && !(j.boxes ?? []).some((b) => (f[`box-${b.id}`] ?? "").trim()) && !j.stickers?.length) return;
         const boxes = j.boxes?.map((b) => ({ ...b, text: f[`box-${b.id}`] ?? b.text }));
-        put("journal", { ...j, date: f.date || today(), mood: Number(f.mood) || undefined, text: f.text, paper: f.paper && f.paper !== "lignes" ? f.paper : undefined, ink: f.ink || undefined, ...(boxes ? { boxes } : {}) });
+        put("journal", { ...j, createdAt: j.createdAt ?? Date.now(), date: f.date || today(), mood: Number(f.mood) || undefined, text: f.text, paper: f.paper && f.paper !== "lignes" ? f.paper : undefined, ink: f.ink || undefined, ...(boxes ? { boxes } : {}) });
       },
       del: isNew ? null : () => remove("journal", j.id),
     },
@@ -2540,6 +2619,9 @@ $app.addEventListener("click", (e) => {
     // Journal
     case "jtab":
       return go({ jtab: id }, { replace: true });
+    case "jmonth":
+      N.jmonth = id;
+      return render();
     case "jday":
       N.jday = id === "0" ? t : addDays(N.jday, Number(id));
       return render();
@@ -2588,6 +2670,10 @@ $app.addEventListener("change", (e) => {
     if (p && f) photoToBoard(p, f);
     e.target.value = "";
     return;
+  }
+  if (e.target.dataset.actChange === "jmonth" && e.target.value) {
+    N.jmonth = e.target.value;
+    return render();
   }
   if (e.target.dataset.act === "pnotes") {
     const p = find("projects", N.project);
