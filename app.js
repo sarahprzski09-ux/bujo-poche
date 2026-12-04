@@ -1122,6 +1122,12 @@ function seenWith(t, list, value) {
   }
   return cur.join("");
 }
+/** Mes coches à moi (prioritaires : la synchro avec Bingers ne les défait jamais). */
+function mineWith(t, list, value) {
+  const m = { ...(t.seenMine ?? {}) };
+  for (const e of list) m[`${Number(e.season)}.${Number(e.number)}`] = value ? 1 : 0;
+  return m;
+}
 const fold = (x) => (x ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const posterHtml = (t, cls = "un-img") => {
   const img = image(t.poster);
@@ -1294,7 +1300,7 @@ function epAct(t, e, kind, { quiet = false } = {}) {
     p = {};
     if (t.furthest && cmpEp(ep, t.furthest) === 0) p = { furthest: [...eps].reverse().find((y) => cmpEp(y, ep) < 0) ?? null, next: ep, status: "watch_next" };
   }
-  if (kind === "watch" || kind === "unwatch") p.seen = seenWith(t, [ep], kind === "watch");
+  if (kind === "watch" || kind === "unwatch") (p.seen = seenWith(t, [ep], kind === "watch")), (p.seenMine = mineWith(t, [ep], kind === "watch"));
   if (!quiet) vibrate();
   if (Object.keys(p).length) patch("screen", t.id, p);
 }
@@ -1303,7 +1309,7 @@ function watchMany(t, list) {
   const todo = list.filter((e) => aired(e) && !isSeen(t, e));
   if (!todo.length) return;
   for (const e of todo.slice(0, -1)) put("screenActions", { id: uid(), action: "watch", title: t.id, season: e.season, episode: e.number });
-  epAct({ ...t, seen: seenWith(t, todo, true) }, todo[todo.length - 1], "watch");
+  epAct({ ...t, seen: seenWith(t, todo, true), seenMine: mineWith(t, todo, true) }, todo[todo.length - 1], "watch");
 }
 /** Après avoir coché un épisode : proposer de cocher aussi ceux d'avant (non vus). */
 function askPrevious(t, e) {
