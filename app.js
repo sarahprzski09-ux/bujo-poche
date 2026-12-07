@@ -408,6 +408,7 @@ let hsWhere = "";
 function render() {
   try {
     renderScreen();
+    if (S.data) setTimeout(backfillSeen, 0);
   } catch (err) {
     console.error(err);
     showCrash(err);
@@ -1305,8 +1306,16 @@ function viewShow(t) {
 
 /** Une action sur un épisode : envoyée à Bingers par l'ordinateur ; ici on met à jour tout de suite. */
 // ---------- Ce que j'ai vu ou lu : ajouté tout seul à « Ma journée » (avec sa durée, modifiable) ----------
+const SEEN_KEY = "bujo-poche-seenlog";
+/** Ce qui a déjà été ajouté aujourd'hui (pour ne pas remettre une ligne effacée à la main). */
+const seenDone = () => {
+  const v = lsGet(SEEN_KEY);
+  return v?.date === today() ? v.keys : [];
+};
 function logSeen(text, minutes, tag = SCREEN_TAG.key) {
   const d = today();
+  const keys = seenDone();
+  if (!keys.includes(text)) lsSet(SEEN_KEY, { date: d, keys: [...keys, text] });
   if (coll("dayLogs").some((l) => l.date === d && l.text === text && l.tag === tag)) return;
   put("dayLogs", { id: uid(), date: d, tag, minutes: Math.max(0, Math.round(minutes || 0)), text, createdAt: Date.now() });
 }
@@ -1315,6 +1324,26 @@ function unlogSeen(text) {
   for (const l of coll("dayLogs").filter((l) => l.date === d && l.text === text && (l.tag === SCREEN_TAG.key || l.tag === "lecture"))) remove("dayLogs", l.id);
 }
 const epLog = (t, ep) => `${t.title} · ${epCode(ep)}`;
+/** Film, livre… terminé aujourd'hui dans une galerie : durée du film si on la connaît. */
+function logConsumed(l, text) {
+  const label = itemLabel(text);
+  const film = coll("screen").find((x) => x.kind === "movie" && fold(x.title) === fold(label));
+  const book = /livre|lecture|lu\b|bd|manga|roman/i.test(l.name);
+  logSeen(label, film?.runtime || (book ? 0 : /film|cin/i.test(l.name) ? 110 : 0), book ? "lecture" : SCREEN_TAG.key);
+}
+/** Rattrapage : films vus et galeries terminées aujourd'hui (même cochés ailleurs ou avant la mise à jour). */
+function backfillSeen() {
+  if (!S.data) return;
+  const d = today();
+  const done = seenDone();
+  for (const t of coll("screen")) {
+    if (t.kind === "movie" && t.status === "watched" && t.lastWatchedAt && isoOf(new Date(t.lastWatchedAt)) === d && !done.includes(t.title)) logSeen(t.title, t.runtime || 110);
+  }
+  const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
+  for (const i of coll("listItems")) {
+    if (i.doneAt === d && lists.has(i.listId) && !done.includes(itemLabel(i.text))) logConsumed(lists.get(i.listId), i.text);
+  }
+}
 
 function epAct(t, e, kind, { quiet = false, log = true } = {}) {
   if (!t) return;
@@ -1921,9 +1950,7 @@ function consumedSheet() {
         const p = { status: finalOf(l), doneAt: today() };
         if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === today() ? it.prevStatus : it.status ?? "" });
         else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
-        const film = coll("screen").find((x) => x.kind === "movie" && fold(x.title) === fold(itemLabel(text)));
-        const book = /livre|lecture|lu\b|bd|manga|roman/i.test(l.name);
-        logSeen(itemLabel(text), film?.runtime || (book ? 0 : /film|cin/i.test(l.name) ? 110 : 0), book ? "lecture" : SCREEN_TAG.key);
+        logConsumed(l, text);
         vibrate();
         toast(`✓ « ${text} » : ${finalOf(l).toLowerCase()} aujourd’hui`);
       },
