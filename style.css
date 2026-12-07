@@ -16,6 +16,12 @@
 @font-face { font-family: "Bujo Inter"; src: url("fonts/inter-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Bujo Inter"; src: url("fonts/inter-700.woff2") format("woff2"); font-weight: 600 800; font-display: swap; }
 
+@font-face { font-family: "Bujo Bricolage"; src: url("fonts/bricolage-800.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Bujo Manrope"; src: url("fonts/manrope-400.woff2") format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Bujo Manrope"; src: url("fonts/manrope-700.woff2") format("woff2"); font-weight: 600 900; font-display: swap; }
+@font-face { font-family: "Bujo Unbounded"; src: url("fonts/unbounded-600.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Bujo DM Sans"; src: url("fonts/dm-sans-400.woff2") format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Bujo DM Sans"; src: url("fonts/dm-sans-700.woff2") format("woff2"); font-weight: 600 900; font-display: swap; }
 :root {
   --bg: #f8eedf;
   --surface: #fffaf1;
@@ -839,3 +845,75 @@ main { padding-top: 14px; }
 .jw-tools button { border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 12px; padding: 8px 10px; font-size: 13px; color: var(--ink); flex: 1; }
 .jw-hl { background: linear-gradient(transparent 55%, rgba(243, 207, 110, .8) 55%); }
 .jw-more summary { font-size: 13px; color: var(--muted, #8a5a57); padding: 4px 2px; }
+
+/* ---------- Accueil ---------- */
+.hm-hero { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; padding: 16px 18px; border: 0; border-radius: 24px; text-align: left; font: inherit; color: var(--ink);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pop6) 38%, var(--surface)), color-mix(in srgb, var(--pop4) 20%, var(--surface)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent), 0 16px 30px -24px rgba(0, 0, 0, .6); }
+.hm-hero small { font-size: 12.5px; color: var(--muted); }
+.hm-ex { font-size: 15.5px; line-height: 1.45; }
+.hm-go { margin-top: 4px; padding: 8px 16px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 14px; }
+.hm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.hm-tile { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 14px; min-height: 104px; padding: 12px; border: 0; border-radius: 22px; text-align: left; font: inherit; color: var(--ink);
+  background: var(--surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent), 0 10px 22px -20px rgba(0, 0, 0, .6); min-width: 0; }
+.hm-tile.wide { grid-column: span 2; }
+.hm-ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--c); color: color-mix(in srgb, var(--c) 18%, #15131f); }
+.hm-ic svg { width: 19px; height: 19px; }
+.hm-tile b { display: block; font-family: var(--serif); font-weight: 400; font-size: 15px; line-height: 1.15; }
+.hm-tile small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); line-height: 1.25; }
+.lk-styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lk-style { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; border: 0; border-radius: 18px; text-align: left; font: inherit; color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
+.lk-style.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.lk-style b { font-size: 15px; }
+.lk-style small { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+
+/* ---------- Styles : Nuit douce, Velours, Néon rétro ---------- */
+html[data-style="nuit"] {
+  --bg: #15131f; --surface: #221e31; --ink: #f1eefb; --muted: #a49fbd; --accent: #c9b8ff; --accent-text: #15131f; --line: rgba(255, 255, 255, .07);
+  --pop1: #ffb4c8; --pop2: #ffd88a; --pop3: #9be7d8; --pop4: #b6f09c; --pop5: #9cc8ff; --pop6: #c9b8ff;
+  --glow1: #3a2f6b; --glow2: #1f4d5a;
+  --serif: "Bujo Bricolage", "Bujo Manrope", system-ui, sans-serif; --sans: "Bujo Manrope", system-ui, sans-serif; --script: "Bujo Bricolage", system-ui, sans-serif;
+}
+html[data-style="velours"] {
+  --bg: #14201c; --surface: #1f2d28; --ink: #f6efe2; --muted: #b4b6a4; --accent: #f2c46d; --accent-text: #14201c; --line: rgba(255, 248, 230, .07);
+  --pop1: #e8957a; --pop2: #e7b7a6; --pop3: #f2c46d; --pop4: #a8c99a; --pop5: #b9cdb8; --pop6: #d9c28f;
+  --glow1: #2f5a4c; --glow2: #5a3a2a;
+  --serif: "Bujo Fraunces", Georgia, serif; --sans: "Bujo DM Sans", system-ui, sans-serif; --script: "Bujo Fraunces", Georgia, serif;
+}
+html[data-style="neon"] {
+  --bg: #100f1c; --surface: #1e1b31; --ink: #f5f0ff; --muted: #a9a3c4; --accent: #ff9fb2; --accent-text: #100f1c; --line: rgba(255, 255, 255, .07);
+  --pop1: #ff9fb2; --pop2: #ffb0e0; --pop3: #ffc58a; --pop4: #8ef0d0; --pop5: #9fd8ff; --pop6: #c6a9ff;
+  --glow1: #5b2a5e; --glow2: #173a6b;
+  --serif: "Bujo Unbounded", "Bujo Manrope", system-ui, sans-serif; --sans: "Bujo Manrope", system-ui, sans-serif; --script: "Bujo Unbounded", system-ui, sans-serif;
+}
+html.styled { color-scheme: dark; }
+html.styled body { background: radial-gradient(120% 55% at 8% 0%, var(--glow1) 0%, transparent 60%), radial-gradient(90% 50% at 100% 100%, var(--glow2) 0%, transparent 60%), var(--bg); background-attachment: fixed; }
+html[data-style="neon"] body { background: radial-gradient(110% 55% at 100% 0%, var(--glow1) 0%, transparent 60%), radial-gradient(100% 50% at 0% 100%, var(--glow2) 0%, transparent 60%), var(--bg); background-attachment: fixed; }
+html.styled .script { color: var(--muted); font-size: .8em; }
+html.styled .ph { background: color-mix(in srgb, var(--tint, var(--pop6)) 10%, color-mix(in srgb, var(--bg) 88%, transparent)); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 1px 0 var(--line), 0 18px 30px -26px rgba(0, 0, 0, .9); }
+html.styled .ph-titles h1 { font-weight: 800; letter-spacing: -.01em; }
+html[data-style="velours"] .ph-titles h1 { font-weight: 600; }
+html.styled .ph-btn, html.styled .icon { background: color-mix(in srgb, var(--ink) 8%, var(--surface)); }
+html.styled .dock { background: color-mix(in srgb, var(--surface) 80%, transparent); box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .9), inset 0 0 0 1px var(--line); }
+html.styled .dock .dock-add { border-color: transparent; box-shadow: 0 10px 24px -10px var(--accent); }
+html.styled .sheet { background: color-mix(in srgb, var(--surface) 96%, #fff 4%); box-shadow: 0 -20px 60px -20px rgba(0, 0, 0, .95), inset 0 1px 0 var(--line); }
+html.styled .block, html.styled .card-plain { box-shadow: inset 0 0 0 1px var(--line), 0 16px 30px -26px rgba(0, 0, 0, .9); }
+html.styled .hm-hero { background: linear-gradient(135deg, color-mix(in srgb, var(--pop6) 34%, transparent), color-mix(in srgb, var(--pop3) 14%, transparent)), var(--surface); }
+html.styled .pl-month { background: var(--surface); color: var(--ink); }
+/* Pages du journal en verre sombre (le kraft et le rose gardent leur papier). */
+html.styled .jd-today, html.styled .jf, html.styled .jw-page:not(.paper-kraft):not(.paper-rose), html.styled .entry:not(.paper-kraft):not(.paper-rose) {
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface)) repeating-linear-gradient(transparent 0 27px, rgba(255, 255, 255, .06) 27px 28px) 0 14px !important; color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--line), 0 16px 30px -26px rgba(0, 0, 0, .9) !important; }
+html.styled .jd-today { background-position: 0 0 !important; }
+html.styled .jd-today::before { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+html.styled .jf-h { background: color-mix(in srgb, var(--mc) 24%, var(--surface)); }
+html.styled .jf-h b, html.styled .jd-bar h2 { color: var(--ink); font-family: var(--serif); }
+html.styled .jd-margin b, html.styled .jd-text h3, html.styled .jf-b h3 { font-family: var(--serif); color: var(--accent); }
+html.styled .jd-margin span, html.styled .jf-h > span:not(.sp):not(.jf-m), html.styled .jd-moods span, html.styled .jd-ph { color: var(--muted); }
+html.styled .jf-box { border-top-color: var(--line); }
+html.styled .jd-tag { background: color-mix(in srgb, var(--ink) 6%, var(--surface)); }
+html.styled .jd-text mark, html.styled .jf-b mark { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+html.styled .lst-star, html.styled .fl-card.show { background: linear-gradient(135deg, color-mix(in srgb, var(--pop5) 42%, var(--surface)), color-mix(in srgb, var(--pop6) 30%, var(--surface))); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+html.styled .lst-star-ic { background: color-mix(in srgb, var(--bg) 55%, transparent); }
+html[data-style="neon"] .hm-tile b { font-size: 12.5px; letter-spacing: -.02em; }
+html[data-style="neon"] .ph-titles h1 { font-size: 25px; }
+.hm-tile b { overflow-wrap: normal; hyphens: auto; }

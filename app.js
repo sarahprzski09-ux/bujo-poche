@@ -194,32 +194,35 @@ const ICONS = {
   projets: svg('<path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/>'),
   ecrans: svg('<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4M10.5 8.8v4.4l3.8-2.2z"/>'),
   plus: svg('<circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>'),
-  appart: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10M10 20v-5h4v5"/>'),
+  accueil: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10M10 20v-5h4v5"/>'),
+  appart: svg('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>'),
   mois: svg('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
 };
 // ---------- Barre du bas : 4 onglets au choix (le reste sous ⋯) ----------
 const DOCK_ALL = [
+  ["accueil", "Accueil"],
   ["jour", "Jour"],
   ["projets", "Projets"],
   ["agenda", "Agenda"],
   ["listes", "Listes"],
   ["appart", "Appart"],
-  ["ecrans", "Écrans"],
+  ["ecrans", "Séries"],
   ["journal", "Journal"],
   ["mois", "Mon mois"],
 ];
-const DOCK_KEY = "bujo-poche-dock";
+const DOCK_KEY = "bujo-poche-dock2";
 const dockKeys = () => {
   const saved = lsGet(DOCK_KEY);
   const ok = Array.isArray(saved) ? saved.filter((k) => DOCK_ALL.some(([x]) => x === k)).slice(0, 4) : [];
-  return ok.length ? ok : ["jour", "agenda", "listes", "ecrans"];
+  return ok.length ? ok : ["accueil", "journal", "ecrans", "agenda"];
 };
 const TABS = DOCK_ALL.filter(([k]) => ["jour", "agenda", "listes", "ecrans"].includes(k));
 /** Où mène un onglet de la barre, et s'il est celui qu'on regarde. */
 const DOCK_ROUTE = {
+  accueil: { tab: "plus", more: null, project: null },
   projets: { tab: "plus", more: "projets", ptab: "projets", project: null },
   appart: { tab: "plus", more: "projets", ptab: "appart", project: null },
-  journal: { tab: "plus", more: "journal", jtab: "journal" },
+  journal: { tab: "plus", more: "journal" },
   mois: { tab: "plus", more: "mois", project: null },
 };
 const dockOn = (k) =>
@@ -228,7 +231,7 @@ function dockSheet() {
   const cur = dockKeys();
   openSheet(
     "Ma barre du bas",
-    `<p class="muted">Choisissez jusqu’à 4 onglets. Le reste reste sous ⋯ (en haut à droite).</p>
+    `<p class="muted">Choisissez jusqu’à 4 onglets. Tout le reste est sur l’accueil.</p>
      <div class="dock-pick">${DOCK_ALL.map(([k, l]) => `<label><input type="checkbox" name="d-${k}" ${cur.includes(k) ? "checked" : ""} /><span>${ICONS[k] ?? ""}${esc(l)}</span></label>`).join("")}</div>`,
     {
       submit: (f) => {
@@ -247,6 +250,14 @@ const badge = `<span class="badge"><span>b</span></span>`;
 // ---------- Apparence propre à ce téléphone (couleurs, fond, polices, taille) ----------
 const LOOK_KEY = "bujo-poche-look";
 let LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1, ...lsGet(LOOK_KEY) };
+// Styles complets (couleurs, fond, polices). « » = le carnet d'avant, avec les couleurs de l'ordinateur.
+const STYLES = [
+  ["nuit", "Nuit douce", "violet nuit, cartes de verre, police rétro", ["#15131f", "#c9b8ff", "#9be7d8", "#ffb4c8"]],
+  ["velours", "Velours", "vert sapin, tons chauds, années 70", ["#14201c", "#f2c46d", "#e8957a", "#a8c99a"]],
+  ["neon", "Néon rétro", "nuit bleue, coucher de soleil", ["#100f1c", "#ff9fb2", "#ffc58a", "#9fd8ff"]],
+  ["", "Carnet", "crème et quadrillé, comme avant", ["#f8eedf", "#e2482f", "#f3cf6e", "#a9c6a0"]],
+];
+const styleOf = () => (LOOK.style === undefined ? "nuit" : LOOK.style);
 const TITLE_FONTS = [
   ["", "DM Serif Display", '"DM Serif Display", Georgia, serif'],
   ["fraunces", "Fraunces", '"Bujo Fraunces", Georgia, serif'],
@@ -282,16 +293,26 @@ const SIZES = [
 const fontOf = (list, k) => (list.find(([key]) => key === k) ?? list[0])[2];
 function applyTheme() {
   const all = S.data?.prefs?.themes ?? [];
-  const t = (LOOK.theme && all.find((x) => x.key === LOOK.theme)) || S.data?.theme;
-  const r = document.documentElement.style;
+  const st = styleOf();
+  const t = st ? null : (LOOK.theme && all.find((x) => x.key === LOOK.theme)) || S.data?.theme;
+  const html = document.documentElement;
+  const r = html.style;
+  html.dataset.style = st || "carnet";
+  html.classList.toggle("styled", !!st);
+  if (st) {
+    for (const k of ["--bg", "--surface", "--ink", "--muted", "--accent", "--accent-text", "--line", "--pop1", "--pop2", "--pop3", "--pop4", "--pop5", "--pop6"]) r.removeProperty(k);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", STYLES.find(([k]) => k === st)?.[3][0] ?? "#15131f");
+  }
   if (t) {
     for (const [k, v] of Object.entries({ "--bg": t.bg, "--surface": t.surface, "--ink": t.ink, "--muted": t.muted, "--accent": t.accent, "--accent-text": t.accentText, "--line": t.line })) if (v) r.setProperty(k, v);
     (t.pops || []).forEach((c, i) => r.setProperty(`--pop${i + 1}`, c));
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
   }
-  r.setProperty("--serif", fontOf(TITLE_FONTS, LOOK.title));
-  r.setProperty("--script", fontOf(SCRIPT_FONTS, LOOK.script));
-  r.setProperty("--sans", fontOf(TEXT_FONTS, LOOK.text));
+  // Avec un style, ses polices s'appliquent, sauf celles choisies à la main.
+  const font = (v, list, k) => (st && !k ? r.removeProperty(v) : r.setProperty(v, fontOf(list, k)));
+  font("--serif", TITLE_FONTS, LOOK.title);
+  font("--script", SCRIPT_FONTS, LOOK.script);
+  font("--sans", TEXT_FONTS, LOOK.text);
   document.documentElement.dataset.bg = LOOK.bg || "grille";
   r.setProperty("zoom", String(Number(LOOK.size) || 1));
 }
@@ -319,6 +340,11 @@ function viewLook() {
         <div class="chips"><span class="chip" style="--c:var(--pop1)">Courses</span><span class="chip" style="--c:var(--pop3)">The Bear</span><span class="chip" style="--c:var(--pop5)">Journal</span></div>
       </section>
       ${section(
+        "Style",
+        `<div class="lk-styles">${STYLES.map(([k, l, d, c]) => `<button class="lk-style ${styleOf() === k ? "on" : ""}" data-act="look" data-k="style" data-v="${k}"><span class="lk-sw">${c.map((x) => `<i style="background:${x}"></i>`).join("")}</span><b>${l}</b><small>${d}</small></button>`).join("")}</div>`,
+        "c1",
+      )}
+      ${styleOf() ? "" : section(
         "Couleurs",
         `<div class="lk-themes">
           <button class="lk-theme ${!LOOK.theme ? "on" : ""}" data-act="look" data-k="theme" data-v="">${S.data?.theme ? sw(S.data.theme) : ""}<b>Comme sur l’ordinateur</b></button>
@@ -328,13 +354,13 @@ function viewLook() {
         ${all.length ? "" : `<p class="fine">La liste des thèmes arrive à la prochaine synchro avec l’ordinateur (Bujo à jour).</p>`}`,
         "c2",
       )}
-      ${section("Fond", `<div class="lk-row">${BACKGROUNDS.map(([k, l]) => chip("bg", k, `<span class="lk-bg" data-bg="${k || "grille"}"></span>${l}`, (LOOK.bg || "") === k)).join("")}</div>`, "c3")}
-      ${section("Police des titres", `<div class="lk-row">${TITLE_FONTS.map(([k, l, f]) => chip("title", k, l, (LOOK.title || "") === k, `font-family:${f};font-size:17px`)).join("")}</div>`, "c1")}
-      ${section("Police manuscrite", `<div class="lk-row">${SCRIPT_FONTS.map(([k, l, f]) => chip("script", k, l, (LOOK.script || "") === k, `font-family:${f};font-size:19px`)).join("")}</div>`, "c4")}
-      ${section("Police du texte", `<div class="lk-row">${TEXT_FONTS.map(([k, l, f]) => chip("text", k, l, (LOOK.text || "") === k, `font-family:${f}`)).join("")}</div>`, "c5")}
+      ${styleOf() ? "" : section("Fond", `<div class="lk-row">${BACKGROUNDS.map(([k, l]) => chip("bg", k, `<span class="lk-bg" data-bg="${k || "grille"}"></span>${l}`, (LOOK.bg || "") === k)).join("")}</div>`, "c3")}
+      ${section("Police des titres", `<div class="lk-row">${TITLE_FONTS.map(([k, l, f]) => chip("title", k, !k && styleOf() ? "Celle du style" : l, (LOOK.title || "") === k, `font-family:${!k && styleOf() ? "var(--serif)" : f};font-size:17px`)).join("")}</div>`, "c1")}
+      ${section("Police manuscrite", `<div class="lk-row">${SCRIPT_FONTS.map(([k, l, f]) => chip("script", k, !k && styleOf() ? "Celle du style" : l, (LOOK.script || "") === k, `font-family:${!k && styleOf() ? "var(--script)" : f};font-size:19px`)).join("")}</div>`, "c4")}
+      ${section("Police du texte", `<div class="lk-row">${TEXT_FONTS.map(([k, l, f]) => chip("text", k, !k && styleOf() ? "Celle du style" : l, (LOOK.text || "") === k, `font-family:${!k && styleOf() ? "var(--sans)" : f}`)).join("")}</div>`, "c5")}
       ${section("Taille du texte", `<div class="lk-row">${SIZES.map(([k, l]) => chip("size", k, l, (Number(LOOK.size) || 1) === k)).join("")}</div>`, "c6")}
       <button class="btn wide" data-act="docksheet">▭ Choisir les onglets de la barre du bas</button>
-      <button class="btn wide" data-act="look-reset">Revenir à l’apparence de l’ordinateur</button>
+      <button class="btn wide" data-act="look-reset">Revenir au style Nuit douce, sans réglages</button>
       <p class="fine center">Ces réglages restent sur ce téléphone : l’ordinateur ne change pas.</p>`,
   };
 }
@@ -349,7 +375,7 @@ function pageHead(v) {
         ${v.back ? `<button class="ph-btn" data-act="back" aria-label="Retour">${svgI('<path d="M15 5l-7 7 7 7"/>', 20)}</button>` : ""}
         <div class="ph-titles"><h1>${esc(v.title)}</h1>${v.script ? `<span class="ph-sub">${esc(v.script)}</span>` : ""}</div>
         ${statusHtml()}
-        <button class="ph-btn ${N.tab === "plus" ? "on" : ""}" data-act="menu" aria-label="Plus : journal, projets, appart…">⋯</button>
+        ${N.tab === "plus" && !N.more ? "" : `<button class="ph-btn" data-act="menu" aria-label="Accueil : toutes les sections">⋯</button>`}
       </div>
       ${v.bar ? `<div class="ph-tools">${v.bar}</div>` : ""}
       ${v.head ?? ""}
@@ -1412,21 +1438,40 @@ function viewPlus() {
   const m = t.slice(0, 7);
   const filmsM = coll("listItems").filter((i) => i.doneAt?.startsWith(m)).length;
   const pagesM = coll("journal").filter((j) => j.date.startsWith(m) && (j.text?.trim() || j.boxes?.length)).length;
-  const tile = (id, icon, name, c, sub) =>
-    `<button class="pl-tile" data-act="more" data-id="${id}" style="--c:var(--pop${c})"><span class="pl-ic">${icon}</span><span><b>${name}</b><small>${sub}</small></span></button>`;
+  const mine = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const excerpt = (mine?.text ?? "").replace(/[#*_>`~\[\]]/g, "").replace(/\s+/g, " ").trim();
+  const logsT = coll("dayLogs").filter((l) => l.date === t).length;
+  const todosT = coll("todos").filter((x) => !x.done).length;
+  const showsT = coll("screen").filter((x) => x.kind === "show" && x.next && (!x.next.aired_at || x.next.aired_at.slice(0, 10) <= t) && !["stopped", "watch_later", "completed"].includes(x.status)).length;
+  const eventsT = eventsBetween(t, t).filter((x) => x.ev.kind !== "travail").length;
+  const listsT = coll("lists").filter((l) => l.kind !== "gallery").length;
+  const hour = new Date().getHours();
+  const tile = (attrs, icon, name, c, sub, wide = false) =>
+    `<button class="hm-tile${wide ? " wide" : ""}" ${attrs} style="--c:var(--pop${c})"><span class="hm-ic">${icon}</span><span><b>${name}</b><small>${sub}</small></span></button>`;
   return {
-    title: "Mon carnet",
-    script: "tout le reste",
+    title: `${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"} ✦`,
+    script: fmtDay(t),
+    cls: "hm",
     body: `
-      <button class="pl-month" data-act="more" data-id="mois"><span class="pl-ic">📊</span><span class="grow"><b>Mon mois</b><small>${filmsM} vu${filmsM > 1 ? "s" : ""} ou lu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}</small></span><span class="chev">›</span></button>
-      <div class="pl-grid">
-        ${tile("journal", "📖", "Journal", 4, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page")}
-        ${tile("journee", "⏱️", "Ma journée", 3, mins ? `${fmtMin(mins)} aujourd’hui` : "noter mes activités")}
-        ${tile("projets", "✦", "Projets", 6, projects ? `${projects} en cours` : "& moodboards")}
-        ${tile("appart", "🏠", "Appart", 1, due ? `${due} entretien${due > 1 ? "s" : ""} à faire` : "entretien & garanties")}
+      <button class="hm-hero" data-act="journal-today">
+        <small>ta page du jour</small>
+        <span class="hm-ex">${excerpt ? esc(excerpt.length > 110 ? excerpt.slice(0, 110) + "…" : excerpt) : "Pas encore écrit aujourd’hui. Comment ça va ?"}</span>
+        <span class="hm-go">✎ ${excerpt ? "Continuer" : "Écrire"}</span>
+      </button>
+      <div class="hm-grid">
+        ${tile('data-act="more" data-id="journal"', ICONS.journal, "Journal", 6, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page", true)}
+        ${tile('data-act="tab" data-id="jour"', ICONS.jour, "Aujourd’hui", 3, "routines & humeur")}
+        ${tile('data-act="more" data-id="journee"', svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), "Ma journée", 4, mins ? `${fmtMin(mins)} notées` : logsT ? `${logsT} activité${logsT > 1 ? "s" : ""}` : "noter mes activités")}
+        ${tile('data-act="tab" data-id="ecrans"', ICONS.ecrans, "Séries & films", 5, showsT ? `${showsT} épisode${showsT > 1 ? "s" : ""} à voir` : "à regarder")}
+        ${tile('data-act="tab" data-id="agenda"', ICONS.agenda, "Agenda", 2, eventsT ? `${eventsT} aujourd’hui` : "rendez-vous")}
+        ${tile('data-act="tab" data-id="listes"', ICONS.listes, "Listes", 1, listsT ? `${listsT} liste${listsT > 1 ? "s" : ""}` : "courses & envies")}
+        ${tile('data-act="tab" data-id="jour"', svg('<path d="M5 12l4 4L19 6"/>'), "À faire", 4, todosT ? `${todosT} tâche${todosT > 1 ? "s" : ""}` : "rien à faire 🎉")}
+        ${tile('data-act="more" data-id="projets"', ICONS.projets, "Projets", 6, projects ? `${projects} en cours` : "& moodboards")}
+        ${tile('data-act="more" data-id="appart"', ICONS.appart, "Appart", 1, due ? `${due} entretien${due > 1 ? "s" : ""}` : "entretien & garanties")}
+        ${tile('data-act="more" data-id="mois"', ICONS.mois, "Mon mois", 3, `${filmsM} vu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}`)}
       </div>
       <div class="pl-list">
-        <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence</span><span class="chev">›</span></button>
+        <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence et style</span><span class="chev">›</span></button>
         <button data-act="docksheet"><span>▭</span><span class="grow">Ma barre du bas</span><span class="chev">›</span></button>
         <button data-act="more" data-id="sync"><span>↻</span><span class="grow">Synchroniser maintenant</span></button>
         <button class="danger" data-act="more" data-id="logout"><span>✕</span><span class="grow">Déconnecter ce téléphone</span></button>
@@ -2444,11 +2489,11 @@ $app.addEventListener("click", (e) => {
     case "movie":
       return movieSheet(find("screen", id));
     case "menu":
-      return N.tab === "plus" && !N.more ? go({ tab: "jour" }) : go({ tab: "plus", more: null, project: null });
+      return go({ tab: "plus", more: null, project: null });
     case "look":
       return setLook({ [el.dataset.k]: el.dataset.k === "size" ? Number(el.dataset.v) : el.dataset.v });
     case "look-reset":
-      LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1 };
+      LOOK = { style: "nuit", theme: "", bg: "", title: "", script: "", text: "", size: 1 };
       lsSet(LOOK_KEY, LOOK);
       return render();
     case "todomoment":
