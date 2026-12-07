@@ -134,9 +134,13 @@ const REACT = { fav: "★", like: "♥", dislike: "👎" };
 /** Un lien YouTube / Twitch pas encore complété par l'ordinateur : « ▶ Vidéo YouTube » en attendant son titre. */
 const VIDEO_LINK = /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be|twitch\.tv|clips\.twitch\.tv)\//i;
 const itemLabel = (text) => (VIDEO_LINK.test(String(text ?? "").trim()) ? `Vidéo ${/twitch/i.test(text) ? "Twitch" : "YouTube"} · titre à venir` : text);
-const tags = () => S.data?.tags ?? [];
 const SCREEN_TAG = { key: "ecrans", label: "Séries & films", icon: "📺", pop: 5 };
-const tagOf = (key) => tags().find((t) => t.key === key) ?? (key === SCREEN_TAG.key ? SCREEN_TAG : { key, label: key, icon: "📌", pop: 6 });
+/** Étiquettes de l'ordinateur, plus « Séries & films » si elle n'y est pas encore. */
+const tags = () => {
+  const list = S.data?.tags ?? [];
+  return list.some((t) => t.key === SCREEN_TAG.key) ? list : [...list, SCREEN_TAG];
+};
+const tagOf = (key) => tags().find((t) => t.key === key) ?? { key, label: key, icon: "📌", pop: 6 };
 
 // ---------- Navigation (gardée sur le téléphone) ----------
 const N = { tab: "plus", list: null, project: null, jtab: "journee", ptab: "projets", more: null, rmonth: null, etab: "suivre", show: null, season: null, q: "", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
