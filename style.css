@@ -54,7 +54,7 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 
 /* Pastille festonnée « b » */
-.badge { width: 46px; height: 46px; flex: none; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); font-family: var(--serif); font-style: italic; font-size: 30px; line-height: 1;
+.badge { width: 46px; height: 46px; flex: none; display: grid; place-items: center; background: #e2482f; color: #fff7ec; font-family: var(--serif); font-style: italic; font-size: 30px; line-height: 1;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M100.0 50.0L98.4 53.2L94.6 55.9L90.7 58.1L88.6 60.4L89.3 63.3L91.6 67.2L93.5 71.5L93.3 75.0L90.4 77.0L85.7 77.4L81.2 77.3L78.3 78.3L77.3 81.2L77.4 85.7L77.0 90.4L75.0 93.3L71.5 93.5L67.2 91.6L63.3 89.3L60.4 88.6L58.1 90.7L55.9 94.6L53.2 98.4L50.0 100.0L46.8 98.4L44.1 94.6L41.9 90.7L39.6 88.6L36.7 89.3L32.8 91.6L28.5 93.5L25.0 93.3L23.0 90.4L22.6 85.7L22.7 81.2L21.7 78.3L18.8 77.3L14.3 77.4L9.6 77.0L6.7 75.0L6.5 71.5L8.4 67.2L10.7 63.3L11.4 60.4L9.3 58.1L5.4 55.9L1.6 53.2L0.0 50.0L1.6 46.8L5.4 44.1L9.3 41.9L11.4 39.6L10.7 36.7L8.4 32.8L6.5 28.5L6.7 25.0L9.6 23.0L14.3 22.6L18.8 22.7L21.7 21.7L22.7 18.8L22.6 14.3L23.0 9.6L25.0 6.7L28.5 6.5L32.8 8.4L36.7 10.7L39.6 11.4L41.9 9.3L44.1 5.4L46.8 1.6L50.0 0.0L53.2 1.6L55.9 5.4L58.1 9.3L60.4 11.4L63.3 10.7L67.2 8.4L71.5 6.5L75.0 6.7L77.0 9.6L77.4 14.3L77.3 18.8L78.3 21.7L81.2 22.7L85.7 22.6L90.4 23.0L93.3 25.0L93.5 28.5L91.6 32.8L89.3 36.7L88.6 39.6L90.7 41.9L94.6 44.1L98.4 46.8Z'/%3E%3C/svg%3E") center/contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M100.0 50.0L98.4 53.2L94.6 55.9L90.7 58.1L88.6 60.4L89.3 63.3L91.6 67.2L93.5 71.5L93.3 75.0L90.4 77.0L85.7 77.4L81.2 77.3L78.3 78.3L77.3 81.2L77.4 85.7L77.0 90.4L75.0 93.3L71.5 93.5L67.2 91.6L63.3 89.3L60.4 88.6L58.1 90.7L55.9 94.6L53.2 98.4L50.0 100.0L46.8 98.4L44.1 94.6L41.9 90.7L39.6 88.6L36.7 89.3L32.8 91.6L28.5 93.5L25.0 93.3L23.0 90.4L22.6 85.7L22.7 81.2L21.7 78.3L18.8 77.3L14.3 77.4L9.6 77.0L6.7 75.0L6.5 71.5L8.4 67.2L10.7 63.3L11.4 60.4L9.3 58.1L5.4 55.9L1.6 53.2L0.0 50.0L1.6 46.8L5.4 44.1L9.3 41.9L11.4 39.6L10.7 36.7L8.4 32.8L6.5 28.5L6.7 25.0L9.6 23.0L14.3 22.6L18.8 22.7L21.7 21.7L22.7 18.8L22.6 14.3L23.0 9.6L25.0 6.7L28.5 6.5L32.8 8.4L36.7 10.7L39.6 11.4L41.9 9.3L44.1 5.4L46.8 1.6L50.0 0.0L53.2 1.6L55.9 5.4L58.1 9.3L60.4 11.4L63.3 10.7L67.2 8.4L71.5 6.5L75.0 6.7L77.0 9.6L77.4 14.3L77.3 18.8L78.3 21.7L81.2 22.7L85.7 22.6L90.4 23.0L93.3 25.0L93.5 28.5L91.6 32.8L89.3 36.7L88.6 39.6L90.7 41.9L94.6 44.1L98.4 46.8Z'/%3E%3C/svg%3E") center/contain no-repeat; }
 .badge span { margin: -4px 0 0 -2px; }
@@ -917,3 +917,11 @@ html.styled .lst-star-ic { background: color-mix(in srgb, var(--bg) 55%, transpa
 html[data-style="neon"] .hm-tile b { font-size: 12.5px; letter-spacing: -.02em; }
 html[data-style="neon"] .ph-titles h1 { font-size: 25px; }
 .hm-tile b { overflow-wrap: normal; hyphens: auto; }
+/* Le fond du style va jusque sous les barres du système (en haut et en bas). */
+html { background-color: var(--bg); }
+html.styled .badge { font-family: "DM Serif Display", Georgia, serif; }
+.hm-tile.full { grid-column: 1 / -1; min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; }
+.hm-todo h2 { display: flex; align-items: baseline; }
+.hm-all { margin-left: auto; border: 0; background: none; padding: 2px 0; font: 600 13px var(--sans, inherit); color: var(--muted); }
+html.styled .fil-head { background: color-mix(in srgb, var(--pop4) 8%, color-mix(in srgb, var(--bg) 88%, transparent)); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 1px 0 var(--line), 0 18px 30px -26px rgba(0, 0, 0, .9); }
+html.styled .mo-day { font-family: var(--serif); }

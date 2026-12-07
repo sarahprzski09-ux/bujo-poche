@@ -138,7 +138,7 @@ const tags = () => S.data?.tags ?? [];
 const tagOf = (key) => tags().find((t) => t.key === key) ?? { key, label: key, icon: "📌", pop: 6 };
 
 // ---------- Navigation (gardée sur le téléphone) ----------
-const N = { tab: "jour", list: null, project: null, jtab: "journee", ptab: "projets", more: null, rmonth: null, etab: "suivre", show: null, season: null, q: "", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
+const N = { tab: "plus", list: null, project: null, jtab: "journee", ptab: "projets", more: null, rmonth: null, etab: "suivre", show: null, season: null, q: "", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
 N.jday = today();
 N.aday = today();
 N.month = today().slice(0, 7);
@@ -187,7 +187,7 @@ window.addEventListener("popstate", (e) => {
 // ---------- Icônes ----------
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICONS = {
-  jour: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  jour: svg('<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'),
   agenda: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   listes: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>'),
   journal: svg('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/>'),
@@ -201,7 +201,7 @@ const ICONS = {
 // ---------- Barre du bas : 4 onglets au choix (le reste sous ⋯) ----------
 const DOCK_ALL = [
   ["accueil", "Accueil"],
-  ["jour", "Jour"],
+  ["jour", "À faire"],
   ["projets", "Projets"],
   ["agenda", "Agenda"],
   ["listes", "Listes"],
@@ -547,7 +547,7 @@ function viewToday() {
   const isToday = d === t;
   const week = weekOf(d);
   const todos = coll("todos");
-  const busy = (x) => eventsBetween(x, x).some(({ ev }) => ev.kind !== "travail") || todos.some((td) => td.day === x && !td.done);
+  const busy = (x) => todos.some((td) => td.day === x && !td.done);
   const tasks = tasksOfDay(d);
   const doneN = tasks.filter((x) => x.done).length;
   const left = tasks.length - doneN;
@@ -559,7 +559,7 @@ function viewToday() {
       <div class="mo-top">
         <svg class="mo-ring" viewBox="0 0 36 36" role="img" aria-label="${doneN} tâches faites sur ${tasks.length}"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--surface)" stroke-width="4"></circle><circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(pct * 94.2).toFixed(1)} 94.2" transform="rotate(-90 18 18)"></circle><text x="18" y="20.6" text-anchor="middle" font-size="8.5" fill="var(--ink)" style="font-family:var(--serif)">${tasks.length ? `${doneN}/${tasks.length}` : "✦"}</text></svg>
         <div class="mo-titles">
-          <button class="mo-day" data-act="tab" data-id="agenda">${esc(dayName.charAt(0).toUpperCase() + dayName.slice(1))} <small>›</small></button>
+          <span class="mo-day">À faire <small>· ${esc(dayName)}</small></span>
           <span class="script mo-cheer">${esc(cheer)}</span>
         </div>
         <div class="mo-side">
@@ -579,18 +579,9 @@ function viewToday() {
       </div>
     </div>`;
 
-  // Rendez-vous, tâches et séries du soir, rangés par moment.
-  const evs = eventsBetween(d, d).map(({ ev }) => ev);
-  const allDay = evs.filter((ev) => !ev.start);
+  // Seulement les tâches, rangées par moment (les rendez-vous sont dans l'agenda, les séries dans Séries).
   const groups = Object.fromEntries(MOMENTS.map((m) => [m.k, []]));
-  for (const ev of evs.filter((e) => e.start)) groups[momentOfMin(hmToMin(ev.start))].push({ kind: "ev", min: hmToMin(ev.start), ev });
   for (const td of tasks) groups[momentOfMin(td.pos)].push({ kind: "todo", min: td.pos ?? 9999, td });
-  if (isToday)
-    coll("screen")
-      .filter((x) => x.kind === "show" && x.next && aired(x.next) && !["stopped", "watch_later", "completed"].includes(x.status))
-      .sort(byRecent)
-      .slice(0, 2)
-      .forEach((x) => groups.soir.push({ kind: "show", min: 1300, x }));
   const late = (td) => td.day && td.day < t && !td.done;
   const row = (it) => {
     if (it.kind === "ev") {
@@ -613,47 +604,19 @@ function viewToday() {
     const complete = ts.length && dn === ts.length;
     return `<section class="mo mo-${m.k} ${complete ? "complete" : ""}">
         <div class="mo-h"><b>${m.label}</b>${ts.length ? `<span>${dn} / ${ts.length}${complete ? " ✓" : ""}</span>` : ""}</div>
-        ${items.map(row).join("") || `<p class="mo-empty">${m.k === "matin" ? "Rien ce matin" : m.k === "aprem" ? "Rien cet après-midi" : "Soirée libre"}</p>`}
+        ${items.map(row).join("") || `<p class="mo-empty">${m.k === "matin" ? "Rien ce matin" : m.k === "aprem" ? "Rien cet après-midi" : "Rien ce soir"}</p>`}
         ${m.k === "libre" ? `<p class="mo-hint">Touchez ⇅ pour placer une tâche le matin, l’après-midi ou le soir.</p>` : ""}
       </section>`;
   }).join("");
-  const entry = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
-  // Humeur : aujourd'hui, et aussi les jours passés (pour rattraper un oubli).
-  const dEntry = coll("journal").filter((j) => j.date === d).sort((a, b) => b.createdAt - a.createdAt)[0];
-  const moods =
-    d <= t
-      ? `<span class="fl-moods" role="group" aria-label="Humeur du ${esc(fmtDay(d))}">${MOODS.map((mo, i) => `<button class="${dEntry?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${d}" aria-label="Humeur ${i + 1}">${mo}</button>`)
-          .reverse()
-          .join("")}</span>`
-      : `<button class="link" data-act="jsel" data-id="${t}">aujourd’hui ›</button>`;
   const global = todos.filter((x) => !x.day && (!x.done || x.doneAt === t)).sort((a, b) => !!a.done - !!b.done || (a.order ?? a.createdAt) - (b.order ?? b.createdAt));
-  const logs = coll("dayLogs").filter((l) => l.date === t);
-  const total = logs.reduce((s, l) => s + (l.minutes || 0), 0);
-  const maint = coll("maintenance")
-    .map((mt) => ({ mt, due: mt.next ?? (mt.last ? addMonths(mt.last, mt.everyMonths || 1) : t) }))
-    .filter((x) => x.due <= addDays(t, 7))
-    .sort((a, b) => a.due.localeCompare(b.due));
   return {
     hero,
     cls: "fil",
     body: `
-      <div class="fl-head"><h2>${isToday ? "Humeur" : esc(fmtDay(d))}</h2>${moods}</div>
-      ${allDay.length ? `<div class="mo-allday">${allDay.map((ev) => `<button data-act="event" data-id="${ev.id}" style="${evStyle(ev)}">${evIcon(ev)} ${esc(ev.title)} <small>toute la journée</small></button>`).join("")}</div>` : ""}
+      ${isToday ? "" : `<div class="fl-head"><h2>${esc(fmtDay(d))}</h2><button class="link" data-act="jsel" data-id="${t}">aujourd’hui ›</button></div>`}
       ${sections}
       ${addForm("addtodo", isToday ? "Ajouter une tâche pour aujourd’hui…" : `Ajouter pour ${fmtShort(d)}…`, "todo-day", `data-day="${d}"`)}
-      ${isToday && entry?.text ? "" : isToday ? `<button class="link" data-act="journal-today">✎ Écrire quelques mots sur ma journée ›</button>` : ""}
-      ${section(`À faire <small>sans date</small>`, `<ul class="rows">${global.map(todoRow).join("") || `<li class="empty">Liste vide 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…", "todo-all")}`, "c3")}
-      ${isToday ? consumedHtml() : ""}
-      ${isToday && total ? section(`Ma journée <small>${fmtMin(total)}</small>`, `<button class="btn" data-act="newlog" data-id="${t}">+ Noter une activité</button>`, "c4") : ""}
-      ${
-        isToday && maint.length
-          ? section(
-              "À entretenir",
-              `<ul class="rows">${maint.map(({ mt, due }) => `<li class="row"><span class="grow">${esc(mt.title)} <small class="${due < t ? "late" : "muted"}">${esc(relDays(due))}</small></span><button class="pill" data-act="maintdone" data-id="${mt.id}">Fait ✓</button></li>`).join("")}</ul>`,
-              "c6",
-            )
-          : ""
-      }`,
+      ${section(`Sans date`, `<ul class="rows">${global.map(todoRow).join("") || `<li class="empty">Liste vide 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…", "todo-all")}`, "c3")}`,
   };
 }
 /** Choisir le moment d'une tâche. */
@@ -1230,7 +1193,7 @@ function viewEcrans() {
   const seg = `<div class="filters ec-tabs">${segs.map(([k, l]) => `<button class="${N.etab === k ? "on" : ""}" data-act="etab" data-id="${k}">${l}</button>`).join("")}</div>`;
   if (N.etab === "soiree" || N.etab === "decouvrir") {
     const v = N.etab === "soiree" ? viewSoiree() : viewDiscover();
-    return { ...v, back: false, title: "Écrans", script: N.etab === "soiree" ? "on regarde quoi ce soir ?" : v.script, head: seg, body: v.body };
+    return { ...v, back: false, title: "Séries & films", script: N.etab === "soiree" ? "on regarde quoi ce soir ?" : v.script, head: seg, body: v.body };
   }
   const search = `<div class="search"><input type="search" data-k="esearch" data-act="esearch" value="${esc(N.q)}" placeholder="Chercher une série, un film…" autocomplete="off" enterkeyhint="search" />${N.q ? `<button data-act="eclear" aria-label="Effacer">✕</button>` : ""}</div>`;
   const waiting = coll("screenActions").length;
@@ -1283,7 +1246,8 @@ function viewEcrans() {
         : "") +
       `<p class="fine center">Pour revoir des épisodes ou reprendre une série : onglet Séries, ou cherchez-la ci-dessus.</p>`;
   }
-  return { title: "Écrans", script: "séries & films", head: seg + search, body: note + body };
+  const conso = N.etab === "suivre" && !N.q.trim() ? consumedHtml() : "";
+  return { title: "Séries & films", script: "et ce que j’ai vu ou lu", head: seg + search, body: note + conso + body };
 }
 
 /** Pas encore d'épisodes pour cette série : on les demande à l'ordinateur. */
@@ -1441,13 +1405,17 @@ function viewPlus() {
   const mine = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
   const excerpt = (mine?.text ?? "").replace(/[#*_>`~\[\]]/g, "").replace(/\s+/g, " ").trim();
   const logsT = coll("dayLogs").filter((l) => l.date === t).length;
-  const todosT = coll("todos").filter((x) => !x.done).length;
+  const todosT = coll("todos").filter((x) => !x.done && (!x.day || x.day <= t)).length;
   const showsT = coll("screen").filter((x) => x.kind === "show" && x.next && (!x.next.aired_at || x.next.aired_at.slice(0, 10) <= t) && !["stopped", "watch_later", "completed"].includes(x.status)).length;
   const eventsT = eventsBetween(t, t).filter((x) => x.ev.kind !== "travail").length;
   const listsT = coll("lists").filter((l) => l.kind !== "gallery").length;
   const hour = new Date().getHours();
+  // Tâches du jour (et en retard) puis sans date, pas encore faites.
+  const openT = [...tasksOfDay(t).filter((x) => !x.done), ...coll("todos").filter((x) => !x.day && !x.done).sort((a, b) => (a.order ?? a.createdAt) - (b.order ?? b.createdAt))];
+  const hmTodos = openT.slice(0, 6);
+  const hmMore = openT.length - hmTodos.length;
   const tile = (attrs, icon, name, c, sub, wide = false) =>
-    `<button class="hm-tile${wide ? " wide" : ""}" ${attrs} style="--c:var(--pop${c})"><span class="hm-ic">${icon}</span><span><b>${name}</b><small>${sub}</small></span></button>`;
+    `<button class="hm-tile${wide === "full" ? " full" : wide ? " wide" : ""}" ${attrs} style="--c:var(--pop${c})"><span class="hm-ic">${icon}</span><span><b>${name}</b><small>${sub}</small></span></button>`;
   return {
     title: `${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"} ✦`,
     script: fmtDay(t),
@@ -1458,17 +1426,21 @@ function viewPlus() {
         <span class="hm-ex">${excerpt ? esc(excerpt.length > 110 ? excerpt.slice(0, 110) + "…" : excerpt) : "Pas encore écrit aujourd’hui. Comment ça va ?"}</span>
         <span class="hm-go">✎ ${excerpt ? "Continuer" : "Écrire"}</span>
       </button>
+      ${section(
+        `À faire <button class="link hm-all" data-act="tab" data-id="jour">tout voir ›</button>`,
+        `<ul class="rows">${hmTodos.map(todoRow).join("") || `<li class="empty">Rien à faire 🎉</li>`}</ul>${hmMore ? `<button class="link" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} ›</button>` : ""}${addForm("addtodo", "Ajouter une tâche…", "todo-home")}`,
+        "c3 hm-todo",
+      )}
       <div class="hm-grid">
         ${tile('data-act="more" data-id="journal"', ICONS.journal, "Journal", 6, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page", true)}
-        ${tile('data-act="tab" data-id="jour"', ICONS.jour, "Aujourd’hui", 3, "routines & humeur")}
         ${tile('data-act="more" data-id="journee"', svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), "Ma journée", 4, mins ? `${fmtMin(mins)} notées` : logsT ? `${logsT} activité${logsT > 1 ? "s" : ""}` : "noter mes activités")}
         ${tile('data-act="tab" data-id="ecrans"', ICONS.ecrans, "Séries & films", 5, showsT ? `${showsT} épisode${showsT > 1 ? "s" : ""} à voir` : "à regarder")}
         ${tile('data-act="tab" data-id="agenda"', ICONS.agenda, "Agenda", 2, eventsT ? `${eventsT} aujourd’hui` : "rendez-vous")}
         ${tile('data-act="tab" data-id="listes"', ICONS.listes, "Listes", 1, listsT ? `${listsT} liste${listsT > 1 ? "s" : ""}` : "courses & envies")}
-        ${tile('data-act="tab" data-id="jour"', svg('<path d="M5 12l4 4L19 6"/>'), "À faire", 4, todosT ? `${todosT} tâche${todosT > 1 ? "s" : ""}` : "rien à faire 🎉")}
+        ${tile('data-act="tab" data-id="jour"', ICONS.jour, "À faire", 4, todosT ? `${todosT} tâche${todosT > 1 ? "s" : ""}` : "rien à faire 🎉")}
         ${tile('data-act="more" data-id="projets"', ICONS.projets, "Projets", 6, projects ? `${projects} en cours` : "& moodboards")}
         ${tile('data-act="more" data-id="appart"', ICONS.appart, "Appart", 1, due ? `${due} entretien${due > 1 ? "s" : ""}` : "entretien & garanties")}
-        ${tile('data-act="more" data-id="mois"', ICONS.mois, "Mon mois", 3, `${filmsM} vu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}`)}
+        ${tile('data-act="more" data-id="mois"', ICONS.mois, "Mon mois", 3, `${filmsM} vu${filmsM > 1 ? "s" : ""} ou lu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}`, "full")}
       </div>
       <div class="pl-list">
         <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence et style</span><span class="chev">›</span></button>
