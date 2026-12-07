@@ -777,7 +777,9 @@ function viewAgenda() {
     .slice(0, 12);
   const mk = markOf(d);
   const cur = mk?.marks ?? [];
-  const marksHtml = `<div class="ag-marks">${DAY_MARKS.map((x) => `<button class="${cur.includes(x.k) ? "on" : ""}" data-act="mark" data-id="${x.k}">${x.icon} ${esc(x.label)}</button>`).join("")}</div>
+  const markBtn = (x) => `<button class="${cur.includes(x.k) ? "on" : ""}" data-act="mark" data-id="${x.k}">${x.icon} ${esc(x.label)}</button>`;
+  const marksHtml = `<p class="ag-mh">Les bons moments</p><div class="ag-marks">${DAY_MARKS.filter((x) => x.good || x.off).map(markBtn).join("")}</div>
+    <p class="ag-mh">Les jours plus durs</p><div class="ag-marks">${DAY_MARKS.filter((x) => !x.good && !x.off).map(markBtn).join("")}</div>
     ${cur.includes("vacances") ? `<p class="fine">🌴 Vacances : le travail disparaît de ce jour.</p>` : cur.includes("malade") ? `<label class="nowork"><input type="checkbox" data-act="nowork" ${mk?.noWork ? "checked" : ""} /> Pas de travail ce jour-là</label>` : ""}`;
   return {
     title: "Agenda",
