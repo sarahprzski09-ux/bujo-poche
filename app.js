@@ -135,7 +135,8 @@ const REACT = { fav: "★", like: "♥", dislike: "👎" };
 const VIDEO_LINK = /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be|twitch\.tv|clips\.twitch\.tv)\//i;
 const itemLabel = (text) => (VIDEO_LINK.test(String(text ?? "").trim()) ? `Vidéo ${/twitch/i.test(text) ? "Twitch" : "YouTube"} · titre à venir` : text);
 const tags = () => S.data?.tags ?? [];
-const tagOf = (key) => tags().find((t) => t.key === key) ?? { key, label: key, icon: "📌", pop: 6 };
+const SCREEN_TAG = { key: "ecrans", label: "Séries & films", icon: "📺", pop: 5 };
+const tagOf = (key) => tags().find((t) => t.key === key) ?? (key === SCREEN_TAG.key ? SCREEN_TAG : { key, label: key, icon: "📌", pop: 6 });
 
 // ---------- Navigation (gardée sur le téléphone) ----------
 const N = { tab: "plus", list: null, project: null, jtab: "journee", ptab: "projets", more: null, rmonth: null, etab: "suivre", show: null, season: null, q: "", month: today().slice(0, 7), aday: today(), jday: today(), gfilter: {}, editing: false, ...lsGet("bujo-poche-nav") };
@@ -244,7 +245,6 @@ function dockSheet() {
     },
   );
 }
-const badge = `<span class="badge"><span>b</span></span>`;
 
 // ---------- Thème (couleurs choisies dans Bujo) ----------
 // ---------- Apparence propre à ce téléphone (couleurs, fond, polices, taille) ----------
@@ -1304,9 +1304,23 @@ function viewShow(t) {
 }
 
 /** Une action sur un épisode : envoyée à Bingers par l'ordinateur ; ici on met à jour tout de suite. */
-function epAct(t, e, kind, { quiet = false } = {}) {
+// ---------- Ce que j'ai vu ou lu : ajouté tout seul à « Ma journée » (avec sa durée, modifiable) ----------
+function logSeen(text, minutes, tag = SCREEN_TAG.key) {
+  const d = today();
+  if (coll("dayLogs").some((l) => l.date === d && l.text === text && l.tag === tag)) return;
+  put("dayLogs", { id: uid(), date: d, tag, minutes: Math.max(0, Math.round(minutes || 0)), text, createdAt: Date.now() });
+}
+function unlogSeen(text) {
+  const d = today();
+  for (const l of coll("dayLogs").filter((l) => l.date === d && l.text === text && (l.tag === SCREEN_TAG.key || l.tag === "lecture"))) remove("dayLogs", l.id);
+}
+const epLog = (t, ep) => `${t.title} · ${epCode(ep)}`;
+
+function epAct(t, e, kind, { quiet = false, log = true } = {}) {
   if (!t) return;
   const ep = { season: Number(e.season), number: Number(e.number) };
+  if (log && kind === "watch") logSeen(epLog(t, ep), t.runtime || 40);
+  if (kind === "unwatch") unlogSeen(epLog(t, ep));
   const eps = epsOf(t);
   const now = new Date().toISOString();
   const after = (x) => eps.find((y) => cmpEp(y, x) > 0) ?? null;
@@ -1333,7 +1347,7 @@ function watchMany(t, list) {
   const todo = list.filter((e) => aired(e) && !isSeen(t, e));
   if (!todo.length) return;
   for (const e of todo.slice(0, -1)) put("screenActions", { id: uid(), action: "watch", title: t.id, season: e.season, episode: e.number });
-  epAct({ ...t, seen: seenWith(t, todo, true), seenMine: mineWith(t, todo, true) }, todo[todo.length - 1], "watch");
+  epAct({ ...t, seen: seenWith(t, todo, true), seenMine: mineWith(t, todo, true) }, todo[todo.length - 1], "watch", { log: false });
 }
 /** Après avoir coché un épisode : proposer de cocher aussi ceux d'avant (non vus). */
 function askPrevious(t, e) {
@@ -1387,6 +1401,8 @@ function movieAct(t, kind) {
   if (!t) return;
   vibrate();
   put("screenActions", { id: uid(), action: kind, title: t.id });
+  if (kind === "watch") logSeen(t.title, t.runtime || 110);
+  else unlogSeen(t.title);
   patch("screen", t.id, kind === "watch" ? { status: "watched", lastWatchedAt: new Date().toISOString() } : { status: "to_watch" });
 }
 
@@ -1905,6 +1921,9 @@ function consumedSheet() {
         const p = { status: finalOf(l), doneAt: today() };
         if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === today() ? it.prevStatus : it.status ?? "" });
         else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
+        const film = coll("screen").find((x) => x.kind === "movie" && fold(x.title) === fold(itemLabel(text)));
+        const book = /livre|lecture|lu\b|bd|manga|roman/i.test(l.name);
+        logSeen(itemLabel(text), film?.runtime || (book ? 0 : /film|cin/i.test(l.name) ? 110 : 0), book ? "lecture" : SCREEN_TAG.key);
         vibrate();
         toast(`✓ « ${text} » : ${finalOf(l).toLowerCase()} aujourd’hui`);
       },
@@ -2412,6 +2431,7 @@ $app.addEventListener("click", (e) => {
       // Erreur : retiré de la journée. Ajouté par là (prevStatus « + ») → supprimé ; sinon il reprend son statut d'avant.
       const i = find("listItems", id);
       if (!i) return;
+      unlogSeen(itemLabel(i.text));
       if (i.prevStatus === "+") remove("listItems", id);
       else patch("listItems", id, { status: i.prevStatus || statusesOf(find("lists", i.listId))[0], doneAt: undefined, prevStatus: undefined });
       return toast(`« ${itemLabel(i.text)} » retiré d’aujourd’hui`);
@@ -2743,9 +2763,10 @@ function renderSetup() {
   }
   const known = S.cfg && !S.key;
   $app.innerHTML = `
-    <div class="setup">
-      <div class="hero">${badge}<h1>Bujo</h1><span class="script">dans ma poche</span></div>
-      <form class="card" data-act="connect">
+    <div class="setup lock-pastel">
+      <div class="lp-bg" aria-hidden="true"><span class="lp-blob b1"></span><span class="lp-blob b2"></span><span class="lp-blob b3"></span><span class="lp-blob b4"></span><span class="lp-blob b5"></span><span class="lp-star s1">✦</span><span class="lp-star s2">✦</span><span class="lp-star s3">✦</span><span class="lp-star s4">✦</span></div>
+      <form class="card lp-card" data-act="connect">
+        <div class="lp-head"><h1>Bujo</h1><span class="lp-script">dans ma poche</span><small>${known ? "Bon retour" : "Bienvenue"} · ${esc(new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</small></div>
         ${S.relink ? `<p class="note">${esc(S.relink)}</p>` : ""}
         ${
           fromQr || known
@@ -2760,8 +2781,8 @@ function renderSetup() {
         <input name="pw" type="password" placeholder="Mot de passe du téléphone" autocomplete="current-password" />
         <button class="primary">Ouvrir mon Bujo</button>
         <p class="err" hidden></p>
-        <p class="fine">Tout est chiffré avec ce mot de passe : GitHub ne voit qu’un contenu illisible.</p>
       </form>
+      <p class="fine lp-foot">🔒 chiffré · GitHub ne voit qu’un contenu illisible</p>
     </div>`;
   $app.querySelector("form").__qr = fromQr;
 }
