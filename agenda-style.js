@@ -45,12 +45,10 @@ export const DAY_MARKS = [
   { k: "fierte", label: "Fière de moi", icon: "🏆", good: true },
   { k: "productif", label: "Pic de productivité", icon: "⚡", good: true },
   { k: "biendormi", label: "Bien dormi", icon: "😌", good: true },
-  { k: "sport", label: "Sport", icon: "💪", good: true },
   { k: "balade", label: "Balade, nature", icon: "🌳", good: true },
   { k: "creative", label: "Journée créative", icon: "🎨", good: true },
   { k: "rire", label: "Fou rire", icon: "😂", good: true },
   { k: "sociale", label: "Journée sociale", icon: "🫶", good: true },
-  { k: "adeux", label: "Moment à deux", icon: "💕", good: true },
   { k: "famille", label: "Famille", icon: "🏡", good: true },
   { k: "decouverte", label: "Découverte", icon: "🧭", good: true },
   { k: "plaisir", label: "Je me suis fait plaisir", icon: "🎁", good: true },
@@ -61,7 +59,6 @@ export const DAY_MARKS = [
   { k: "soin", label: "Prendre soin de moi", icon: "🛁", good: true },
   { k: "soleil", label: "Beau temps", icon: "☀️", good: true },
   { k: "boulot", label: "Bonne journée de travail", icon: "💼", good: true },
-  { k: "gratitude", label: "Gratitude", icon: "🙏", good: true },
   // Les jours plus durs
   { k: "malade", label: "Malade", icon: "🤒", askOff: true }, // propose de retirer le travail
   { k: "regles", label: "Règles", icon: "🩸" },
