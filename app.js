@@ -202,6 +202,7 @@ const ICONS = {
   accueil: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10M10 20v-5h4v5"/>'),
   appart: svg('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>'),
   mois: svg('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
+  annee: svg('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>'),
 };
 // ---------- Barre du bas : 4 onglets au choix (le reste sous ⋯) ----------
 const DOCK_ALL = [
@@ -214,6 +215,7 @@ const DOCK_ALL = [
   ["ecrans", "Séries"],
   ["journal", "Journal"],
   ["mois", "Mon mois"],
+  ["annee", "Mon année"],
 ];
 const DOCK_KEY = "bujo-poche-dock2";
 const dockKeys = () => {
@@ -229,6 +231,7 @@ const DOCK_ROUTE = {
   appart: { tab: "plus", more: "projets", ptab: "appart", project: null },
   journal: { tab: "plus", more: "journal" },
   mois: { tab: "plus", more: "mois", project: null },
+  annee: { tab: "plus", more: "annee", project: null },
 };
 const dockOn = (k) =>
   DOCK_ROUTE[k] ? N.tab === "plus" && N.more === DOCK_ROUTE[k].more && (!DOCK_ROUTE[k].ptab || N.ptab === DOCK_ROUTE[k].ptab) && (!DOCK_ROUTE[k].jtab || N.jtab === DOCK_ROUTE[k].jtab) : N.tab === k;
@@ -1444,6 +1447,7 @@ function viewPlus() {
   if (N.more === "journal") return viewJournal();
   if (N.more === "projets") return viewProjects();
   if (N.more === "mois") return viewMonth();
+  if (N.more === "annee") return viewYear();
   if (N.more === "look") return viewLook();
   const t = today();
   const pages = coll("journal").length;
@@ -1492,6 +1496,7 @@ function viewPlus() {
         ${tile('data-act="more" data-id="projets"', ICONS.projets, "Projets", 6, projects ? `${projects} en cours` : "& moodboards")}
         ${tile('data-act="more" data-id="appart"', ICONS.appart, "Appart", 1, due ? `${due} entretien${due > 1 ? "s" : ""}` : "entretien & garanties")}
         ${tile('data-act="more" data-id="mois"', ICONS.mois, "Mon mois", 3, `${filmsM} vu${filmsM > 1 ? "s" : ""} ou lu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}`, "full")}
+        ${tile('data-act="more" data-id="annee"', ICONS.annee, "Mon année", 5, `${t.slice(0, 4)} · le bilan de l’année`, "full")}
       </div>
       <div class="pl-list">
         <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence et style</span><span class="chev">›</span></button>
@@ -1972,6 +1977,115 @@ function consumedHtml() {
   );
 }
 
+// ---------- Bilans (mois et année) : états du jour, séries & films ----------
+const EP_LOG = / · S\d+ · É\d+$/;
+/** États du jour sur une période : jours bons / mixtes / plus durs, et nombre de jours par état. */
+function markStats(inP) {
+  const counts = new Map();
+  let good = 0, hard = 0, mixed = 0;
+  for (const d of coll("dayMarks").filter((d) => inP(d.date))) {
+    const ks = (d.marks ?? []).map((k) => DAY_MARKS.find((x) => x.k === k)).filter(Boolean);
+    if (!ks.length) continue;
+    for (const x of ks) counts.set(x.k, (counts.get(x.k) ?? 0) + 1);
+    const g = ks.some((x) => x.good || x.off), h = ks.some((x) => !x.good && !x.off);
+    if (g && h) mixed++;
+    else if (g) good++;
+    else hard++;
+  }
+  return { good, hard, mixed, total: good + hard + mixed, counts };
+}
+/** Cercle (bons / mixtes / plus durs) + les 3 états les plus fréquents en carrés. */
+function marksStatsHtml(st, prev, prevLabel) {
+  if (!st.total) return "";
+  const pct = (n) => (100 * n) / st.total;
+  const segs = [["var(--pop3)", st.good], ["var(--pop2)", st.mixed], ["var(--pop1)", st.hard]];
+  let at = 0;
+  const arcs = segs
+    .filter(([, n]) => n)
+    .map(([c, n]) => {
+      const len = Math.max(0, pct(n) - (segs.filter(([, k]) => k).length > 1 ? 2 : 0));
+      const a = `<circle cx="21" cy="21" r="15.9" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="${len.toFixed(2)} ${(100 - len).toFixed(2)}" stroke-dashoffset="${(25 - at).toFixed(2)}"/>`;
+      at += pct(n);
+      return a;
+    })
+    .join("");
+  const goodPct = Math.round(pct(st.good + st.mixed / 2));
+  const prevPct = prev?.total ? Math.round((100 * (prev.good + prev.mixed / 2)) / prev.total) : null;
+  const trend = prevPct == null ? "" : `<p class="ms-prev">${esc(prevLabel)} : ${prevPct} % ${goodPct > prevPct ? "↑" : goodPct < prevPct ? "↓" : "="}</p>`;
+  const top = [...st.counts].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => {
+    const x = DAY_MARKS.find((y) => y.k === k);
+    return `<div class="ms-sq ${x.good || x.off ? "g" : "h"}"><b>${x.icon} ${n}</b><span>${esc(x.label)}</span></div>`;
+  }).join("");
+  const leg = (c, label, n) => (n ? `<span><i style="background:${c}"></i>${label} <b>${n}</b></span>` : "");
+  return `<div class="ms-ring"><svg viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="15.9" fill="none" stroke="color-mix(in srgb, var(--ink) 8%, transparent)" stroke-width="5"/>${arcs}</svg><div class="ms-mid"><b>${goodPct} %</b><small>de bons jours</small></div></div>
+    <div class="ms-leg">${leg("var(--pop3)", "bons moments", st.good)}${leg("var(--pop2)", "mixtes", st.mixed)}${leg("var(--pop1)", "plus durs", st.hard)}</div>
+    ${trend}<div class="ms-top">${top}</div>`;
+}
+/** Séries & films vus sur une période (d'après Ma journée et les films marqués vus). */
+function screenStatsHtml(inP, when) {
+  const logs = coll("dayLogs").filter((l) => l.tag === SCREEN_TAG.key && inP(l.date));
+  const eps = logs.filter((l) => EP_LOG.test(l.text));
+  const mins = logs.reduce((s, l) => s + (l.minutes || 0), 0);
+  const movies = coll("screen").filter((t) => t.kind === "movie");
+  const byName = new Map(movies.map((t) => [fold(t.title), t]));
+  const films = new Map();
+  for (const l of logs.filter((l) => !EP_LOG.test(l.text))) films.set(fold(l.text), byName.get(fold(l.text)) ?? { title: l.text, kind: "movie" });
+  for (const t of movies) if (t.status === "watched" && t.lastWatchedAt && inP(isoOf(new Date(t.lastWatchedAt)))) films.set(fold(t.title), t);
+  const shows = new Set(eps.map((l) => l.text.replace(EP_LOG, "")));
+  if (!films.size && !eps.length) return section("Séries & films", `<p class="muted">Rien de vu ${esc(when)}.</p>`, "c5");
+  const posters = [...films.values()].map((t) => `<div class="ms-film">${posterHtml(t, "ms-poster")}<small>${esc(t.title)}</small></div>`).join("");
+  return section(
+    "Séries & films",
+    `<div class="mm-kpis ms-kpis"><span><b>${films.size}</b>film${films.size > 1 ? "s" : ""}</span><span><b>${eps.length}</b>épisode${eps.length > 1 ? "s" : ""}</span><span><b>${mins ? fmtMin(mins) : "–"}</b>devant l’écran</span></div>
+     ${posters ? `<div class="ms-films">${posters}</div>` : ""}
+     ${shows.size ? `<div class="chips">${[...shows].map((x) => `<span class="chip">📺 ${esc(x)} · ${eps.filter((l) => l.text.replace(EP_LOG, "") === x).length}</span>`).join("")}</div>` : ""}`,
+    "c5",
+  );
+}
+
+// ---------- Mon année ----------
+function viewYear() {
+  const y = N.ryear || today().slice(0, 4);
+  const inY = (d) => !!d && String(d).startsWith(y);
+  const moodsBy = Array.from({ length: 12 }, () => []);
+  const seenDay = new Map();
+  for (const j of coll("journal").filter((j) => inY(j.date) && j.mood).sort((a, b) => a.createdAt - b.createdAt)) seenDay.set(j.date, j.mood);
+  for (const [d, md] of seenDay) moodsBy[Number(d.slice(5, 7)) - 1].push(md);
+  const all = [...seenDay.values()];
+  const avg = all.length ? all.reduce((s, x) => s + x, 0) / all.length : 0;
+  const moodRow = moodsBy
+    .map((ms, i) => {
+      const a = ms.length ? ms.reduce((s, x) => s + x, 0) / ms.length : 0;
+      return `<button class="my-m" data-act="yearmonth" data-id="${y}-${String(i + 1).padStart(2, "0")}"><i style="height:${a ? Math.round(18 + (a / 5) * 62) : 6}%;background:${a ? MOOD_COLORS[Math.round(a) - 1] : "color-mix(in srgb, var(--ink) 10%, transparent)"}"></i><span>${a ? MOODS[Math.round(a) - 1] : "·"}</span><small>${MONTHS[i].slice(0, 3)}</small></button>`;
+    })
+    .join("");
+  const pages = coll("journal").filter((j) => inY(j.date) && (j.text?.trim() || j.boxes?.length)).length;
+  const todosDone = coll("todos").filter((x) => x.done && inY(x.doneAt)).length;
+  const lists = new Map(coll("lists").map((l) => [l.id, l]));
+  const byList = new Map();
+  for (const i of coll("listItems").filter((i) => inY(i.doneAt) && lists.get(i.listId)?.kind === "gallery")) byList.set(i.listId, [...(byList.get(i.listId) ?? []), i]);
+  const consumed = [...byList].map(([id, items]) => `<details class="mm-list"><summary>${esc(lists.get(id).icon)} ${esc(lists.get(id).name)} <b>${items.length}</b></summary><div class="chips">${items.map((i) => `<span class="chip">${esc(itemLabel(i.text))}${i.rating ? ` · ${"★".repeat(i.rating)}` : ""}</span>`).join("")}</div></details>`).join("");
+  const per = new Map();
+  for (const l of coll("dayLogs").filter((l) => inY(l.date))) per.set(l.tag, (per.get(l.tag) ?? 0) + (l.minutes || 0));
+  const top = Math.max(1, ...per.values());
+  const bars = [...per].sort((a, b) => b[1] - a[1]).map(([k, mins]) => `<div class="mm-bar" style="--c:${pop(tagOf(k).pop)}"><span>${tagOf(k).icon} ${esc(tagOf(k).label)}</span><i style="width:${Math.round((100 * mins) / top)}%"></i><b>${fmtMin(mins)}</b></div>`).join("");
+  const py = String(Number(y) - 1);
+  const marks = marksStatsHtml(markStats(inY), markStats((d) => !!d && String(d).startsWith(py)), `en ${py}`);
+  return {
+    back: true,
+    title: "Mon année",
+    script: y,
+    body: `
+      <div class="daynav"><button data-act="ryear" data-id="-1" aria-label="Année précédente">‹</button><span><b>${y}</b>${y !== today().slice(0, 4) ? `<button class="link" data-act="ryear" data-id="0">cette année</button>` : ""}</span><button data-act="ryear" data-id="1" aria-label="Année suivante">›</button></div>
+      <div class="mm-kpis"><span><b>${all.length ? MOODS[Math.round(avg) - 1] : "–"}</b>humeur moyenne</span><span><b>${pages}</b>page${pages > 1 ? "s" : ""} écrite${pages > 1 ? "s" : ""}</span><span><b>${todosDone}</b>tâche${todosDone > 1 ? "s" : ""} faite${todosDone > 1 ? "s" : ""}</span></div>
+      ${section("Humeur, mois par mois", `<div class="my-moods">${moodRow}</div><p class="fine center">Touche un mois pour voir son bilan.</p>`, "c2")}
+      ${marks ? section("États du jour", marks, "c6") : ""}
+      ${screenStatsHtml(inY, "cette année")}
+      ${section("Vu, lu, écouté", consumed || `<p class="muted">Rien de terminé cette année.</p>`, "c5")}
+      ${section("Ma journée", bars || `<p class="muted">Aucune activité notée.</p>`, "c4")}`,
+  };
+}
+
 // ---------- Mon mois : récap et statistiques ----------
 function viewMonth() {
   const m = N.rmonth || today().slice(0, 7);
@@ -1989,7 +2103,7 @@ function viewMonth() {
     const d = `${m}-${String(i + 1).padStart(2, "0")}`;
     const md = moodOf.get(d);
     const mk = markOf(d);
-    return `<span class="mm-day ${d === today() ? "today" : ""}" title="${esc(fmtDay(d))}"><b>${i + 1}</b>${md ? MOODS[md - 1] : mk ? markIcons(mk.marks).slice(0, 2) : "·"}</span>`;
+    return `<span class="mm-day ${d === today() ? "today" : ""}" title="${esc(fmtDay(d))}"><b>${i + 1}</b>${md ? MOODS[md - 1] : mk ? markIcons((mk.marks ?? []).slice(0, 1)) : "·"}</span>`;
   }).join("");
   // Vu, lu, écouté
   const lists = new Map(coll("lists").map((l) => [l.id, l]));
@@ -2006,9 +2120,8 @@ function viewMonth() {
     .join("");
   // Tâches faites, états du jour
   const todosDone = coll("todos").filter((x) => x.done && inM(x.doneAt)).length;
-  const markCount = new Map();
-  for (const d of coll("dayMarks").filter((d) => inM(d.date))) for (const k of d.marks ?? []) markCount.set(k, (markCount.get(k) ?? 0) + 1);
-  const marks = DAY_MARKS.filter((x) => markCount.get(x.k)).map((x) => `<span class="chip">${x.icon} ${esc(x.label)} · ${markCount.get(x.k)} j</span>`).join("");
+  const prevM = addMonths(`${m}-01`, -1).slice(0, 7);
+  const marks = marksStatsHtml(markStats(inM), markStats((d) => !!d && String(d).startsWith(prevM)), "le mois dernier");
   const pages = coll("journal").filter((j) => inM(j.date) && (j.text?.trim() || j.boxes?.length)).length;
   return {
     back: true,
@@ -2018,9 +2131,10 @@ function viewMonth() {
       <div class="daynav"><button data-act="rmonth" data-id="-1" aria-label="Mois précédent">‹</button><span><b>${MONTHS[mo - 1]} ${y}</b>${m !== today().slice(0, 7) ? `<button class="link" data-act="rmonth" data-id="0">ce mois-ci</button>` : ""}</span><button data-act="rmonth" data-id="1" aria-label="Mois suivant">›</button></div>
       <div class="mm-kpis"><span><b>${moods.length ? MOODS[Math.round(avg) - 1] : "–"}</b>humeur moyenne</span><span><b>${pages}</b>page${pages > 1 ? "s" : ""} écrite${pages > 1 ? "s" : ""}</span><span><b>${todosDone}</b>tâche${todosDone > 1 ? "s" : ""} faite${todosDone > 1 ? "s" : ""}</span></div>
       ${section("Humeur", `<div class="mm-cal">${cells}</div>`, "c2")}
+      ${marks ? section("États du jour", marks, "c6") : ""}
+      ${screenStatsHtml(inM, "ce mois-ci")}
       ${section("Vu, lu, écouté", consumed || `<p class="muted">Rien de terminé ce mois-ci.</p>`, "c5")}
-      ${section("Ma journée", bars || `<p class="muted">Aucune activité notée.</p>`, "c4")}
-      ${marks ? section("États du jour", `<div class="chips">${marks}</div>`, "c6") : ""}`,
+      ${section("Ma journée", bars || `<p class="muted">Aucune activité notée.</p>`, "c4")}`,
   };
 }
 
@@ -2467,6 +2581,11 @@ $app.addEventListener("click", (e) => {
       else patch("listItems", id, { status: i.prevStatus || statusesOf(find("lists", i.listId))[0], doneAt: undefined, prevStatus: undefined });
       return toast(`« ${itemLabel(i.text)} » retiré d’aujourd’hui`);
     }
+    case "yearmonth":
+      return go({ more: "mois", rmonth: id, project: null });
+    case "ryear":
+      N.ryear = id === "0" ? today().slice(0, 4) : String(Number(N.ryear || today().slice(0, 4)) + Number(id));
+      return render();
     case "rmonth":
       N.rmonth = id === "0" ? today().slice(0, 7) : addMonths(`${N.rmonth || today().slice(0, 7)}-01`, Number(id)).slice(0, 7);
       return render();
@@ -2485,6 +2604,7 @@ $app.addEventListener("click", (e) => {
       if (id === "journal" || id === "journee") return go({ more: "journal", jtab: id });
       if (id === "projets" || id === "appart") return go({ more: "projets", ptab: id, project: null });
       if (id === "mois") return go({ more: "mois", rmonth: today().slice(0, 7), project: null });
+      if (id === "annee") return go({ more: "annee", ryear: today().slice(0, 4), project: null });
       if (id === "look") return go({ more: "look", project: null });
       if (id === "sync") return sync();
       if (id === "logout") return confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.") && forgetAll();

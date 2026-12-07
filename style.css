@@ -955,3 +955,33 @@ html.styled .badge { font-family: "DM Serif Display", Georgia, serif; }
 html.styled .fil-head { background: color-mix(in srgb, var(--pop4) 8%, color-mix(in srgb, var(--bg) 88%, transparent)); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 1px 0 var(--line), 0 18px 30px -26px rgba(0, 0, 0, .9); }
 html.styled .mo-day { font-family: var(--serif); }
 .ag-mh { margin: 10px 2px 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); }
+
+/* Bilans : états du jour (cercle + 3 carrés), séries & films, humeur de l'année */
+.ms-ring { position: relative; width: 150px; margin: 4px auto 6px; }
+.ms-ring svg { display: block; width: 100%; transform: none; }
+.ms-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ms-mid b { font-family: var(--serif); font-size: 28px; line-height: 1; }
+.ms-mid small { font-size: 11px; color: var(--muted); }
+.ms-leg { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 12.5px; color: var(--muted); }
+.ms-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.ms-leg b { color: var(--ink); }
+.ms-prev { margin: 8px 0 0; text-align: center; font-size: 12.5px; color: var(--muted); }
+.ms-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.ms-sq { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 6px; border-radius: 18px; text-align: center; background: color-mix(in srgb, var(--pop3) 14%, var(--surface)); }
+.ms-sq.h { background: color-mix(in srgb, var(--pop1) 14%, var(--surface)); }
+.ms-sq b { font-size: 22px; line-height: 1.1; }
+.ms-sq span { font-size: 11.5px; color: var(--muted); line-height: 1.2; }
+.ms-kpis { margin-bottom: 10px; }
+.ms-kpis span { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); box-shadow: none; }
+.ms-kpis b { font-size: 20px; }
+.ms-films { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 4px 0 10px; }
+.ms-film { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ms-film small { font-size: 11px; line-height: 1.2; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ms-poster { display: grid; place-items: center; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; font-size: 24px; background: color-mix(in srgb, var(--ink) 6%, var(--surface)); }
+.ms-poster img { width: 100%; height: 100%; object-fit: cover; }
+.my-moods { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; align-items: end; }
+.my-m { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; }
+.my-m i { display: block; width: 100%; max-width: 22px; height: 70px; border-radius: 8px; align-self: center; }
+.my-m { height: 120px; justify-content: flex-end; }
+.my-m span { font-size: 13px; }
+.my-m small { font-size: 9.5px; color: var(--muted); }
