@@ -1320,10 +1320,9 @@ const seenDone = () => {
   const v = lsGet(SEEN_KEY);
   return v?.date === today() ? v.keys : [];
 };
-function logSeen(text, minutes, tag = SCREEN_TAG.key) {
-  const d = today();
+function logSeen(text, minutes, tag = SCREEN_TAG.key, d = today()) {
   const keys = seenDone();
-  if (!keys.includes(text)) lsSet(SEEN_KEY, { date: d, keys: [...keys, text] });
+  if (d === today() && !keys.includes(text)) lsSet(SEEN_KEY, { date: d, keys: [...keys, text] });
   if (coll("dayLogs").some((l) => l.date === d && l.text === text && l.tag === tag)) return;
   put("dayLogs", { id: uid(), date: d, tag, minutes: Math.max(0, Math.round(minutes || 0)), text, createdAt: Date.now() });
 }
@@ -1431,16 +1430,19 @@ function movieSheet(t) {
     `<div class="sh-head">${posterHtml(t, "sh-img")}<div class="sh-info"><span class="tag">${esc(ST_LABEL[t.status] ?? t.status)}</span>${t.year ? `<p>${t.year}</p>` : ""}${where}</div></div>
      ${showActs(t, "data-act2")}
      ${t.overview ? `<p class="sh-over">${esc(t.overview)}</p>` : ""}
-     ${seen ? b("watch", "↻ Revu ce soir") + b("unwatch", "✕ Pas vu, finalement", "danger-soft") : b("watch", "✓ Vu")}`,
+     <label class="f mv-on"><span>Vu le</span><input type="date" id="mv-date" value="${today()}" max="${today()}" /></label>
+     ${seen ? b("watch", "↻ Revu") + b("unwatch", "✕ Pas vu, finalement", "danger-soft") : b("watch", "✓ Vu")}`,
   );
 }
-function movieAct(t, kind) {
+function movieAct(t, kind, date = today()) {
   if (!t) return;
   vibrate();
-  put("screenActions", { id: uid(), action: kind, title: t.id });
-  if (kind === "watch") logSeen(t.title, t.runtime || 110);
+  const d = date && date <= today() ? date : today();
+  const at = d === today() ? new Date().toISOString() : new Date(`${d}T20:00:00`).toISOString();
+  put("screenActions", { id: uid(), action: kind, title: t.id, ...(kind === "watch" ? { watchedAt: at } : {}) });
+  if (kind === "watch") logSeen(t.title, t.runtime || 110, SCREEN_TAG.key, d);
   else unlogSeen(t.title);
-  patch("screen", t.id, kind === "watch" ? { status: "watched", lastWatchedAt: new Date().toISOString() } : { status: "to_watch" });
+  patch("screen", t.id, kind === "watch" ? { status: "watched", lastWatchedAt: !t.lastWatchedAt || at > t.lastWatchedAt ? at : t.lastWatchedAt } : { status: "to_watch" });
 }
 
 // ---------- Plus ----------
@@ -2500,8 +2502,9 @@ $sheet.addEventListener("click", (e) => {
   if (el.dataset.act2 === "ep" || el.dataset.act2 === "movie") {
     const t = find("screen", el.dataset.t);
     const k = el.dataset.k;
+    const mvDate = $sheet.querySelector("#mv-date")?.value;
     closeSheet();
-    if (el.dataset.act2 === "movie") return movieAct(t, k);
+    if (el.dataset.act2 === "movie") return movieAct(t, k, mvDate);
     const e = { season: Number(el.dataset.s), number: Number(el.dataset.n) };
     if (k === "upto") return watchMany(t, epsOf(t).filter((x) => cmpEp(x, e) <= 0));
     if (k === "prevseason" || k === "prevall") return watchMany(t, epsOf(t).filter((x) => cmpEp(x, e) < 0 && (k === "prevall" || x.season === e.season)));
