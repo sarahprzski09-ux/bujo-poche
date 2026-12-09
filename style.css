@@ -1001,3 +1001,4 @@ html.styled .mo-day { font-family: var(--serif); }
 .pj-keys button:active { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); }
 .pj-relock { border: 0; background: none; font-size: 16px; padding: 4px 6px; }
 .pj-change { display: block; margin: 14px auto 0; font-size: 13px; color: var(--muted); }
+.ms-vids { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); }

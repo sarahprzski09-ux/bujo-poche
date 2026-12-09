@@ -1320,11 +1320,13 @@ const seenDone = () => {
   const v = lsGet(SEEN_KEY);
   return v?.date === today() ? v.keys : [];
 };
-function logSeen(text, minutes, tag = SCREEN_TAG.key, d = today()) {
+function logSeen(text, minutes, tag = SCREEN_TAG.key, d = today(), kind) {
   const keys = seenDone();
   if (d === today() && !keys.includes(text)) lsSet(SEEN_KEY, { date: d, keys: [...keys, text] });
-  if (coll("dayLogs").some((l) => l.date === d && l.text === text && l.tag === tag)) return;
-  put("dayLogs", { id: uid(), date: d, tag, minutes: Math.max(0, Math.round(minutes || 0)), text, createdAt: Date.now() });
+  const there = coll("dayLogs").find((l) => l.date === d && l.text === text && l.tag === tag);
+  // Déjà là : la durée choisie (scènes passées…) remplace l'ancienne si on l'a donnée.
+  if (there) return kind === "movie" && minutes && there.minutes !== minutes ? patch("dayLogs", there.id, { minutes: Math.round(minutes) }) : undefined;
+  put("dayLogs", { id: uid(), date: d, tag, ...(kind ? { kind } : {}), minutes: Math.max(0, Math.round(minutes || 0)), text, createdAt: Date.now() });
 }
 function unlogSeen(text) {
   const d = today();
@@ -1332,11 +1334,15 @@ function unlogSeen(text) {
 }
 const epLog = (t, ep) => `${t.title} · ${epCode(ep)}`;
 /** Film, livre… terminé aujourd'hui dans une galerie : durée du film si on la connaît. */
-function logConsumed(l, text) {
+function logConsumed(l, text, item) {
+  if (VIDEO_LINK.test(String(text ?? "").trim())) return; // titre pas encore trouvé : la ligne viendra avec lui
   const label = itemLabel(text);
+  const video = l.source === "video" || /vid[ée]o|replay|youtube|twitch/i.test(l.name);
+  if (video) return logSeen(label, item?.minutes || 0, SCREEN_TAG.key, today(), "video");
   const film = coll("screen").find((x) => x.kind === "movie" && fold(x.title) === fold(label));
-  const book = /livre|lecture|lu\b|bd|manga|roman/i.test(l.name);
-  logSeen(label, film?.runtime || (book ? 0 : /film|cin/i.test(l.name) ? 110 : 0), book ? "lecture" : SCREEN_TAG.key);
+  const book = l.source === "livre" || /livre|lecture|lu\b|bd|manga|roman/i.test(l.name);
+  const isFilm = l.source === "film" || /film|cin/i.test(l.name);
+  logSeen(label, film?.runtime || (book ? 0 : isFilm ? 110 : 0), book ? "lecture" : SCREEN_TAG.key, today(), isFilm ? "movie" : undefined);
 }
 /** Rattrapage : films vus et galeries terminées aujourd'hui (même cochés ailleurs ou avant la mise à jour). */
 function backfillSeen() {
@@ -1348,14 +1354,17 @@ function backfillSeen() {
   }
   const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
   for (const i of coll("listItems")) {
-    if (i.doneAt === d && lists.has(i.listId) && !done.includes(itemLabel(i.text))) logConsumed(lists.get(i.listId), i.text);
+    if (i.doneAt === d && lists.has(i.listId) && !done.includes(itemLabel(i.text))) logConsumed(lists.get(i.listId), i.text, i);
   }
+  // Vidéo vue avant que sa durée soit connue : la durée arrive de l'ordinateur.
+  const videoMin = new Map(coll("listItems").filter((i) => i.doneAt && i.minutes).map((i) => [`${i.doneAt}|${itemLabel(i.text)}`, i.minutes]));
+  for (const l of coll("dayLogs")) if (l.kind === "video" && !l.minutes && videoMin.get(`${l.date}|${l.text}`)) patch("dayLogs", l.id, { minutes: videoMin.get(`${l.date}|${l.text}`) });
 }
 
 function epAct(t, e, kind, { quiet = false, log = true } = {}) {
   if (!t) return;
   const ep = { season: Number(e.season), number: Number(e.number) };
-  if (log && kind === "watch") logSeen(epLog(t, ep), t.runtime || 40);
+  if (log && kind === "watch") logSeen(epLog(t, ep), t.runtime || 40, SCREEN_TAG.key, today(), "episode");
   if (kind === "unwatch") unlogSeen(epLog(t, ep));
   const eps = epsOf(t);
   const now = new Date().toISOString();
@@ -1431,16 +1440,17 @@ function movieSheet(t) {
      ${showActs(t, "data-act2")}
      ${t.overview ? `<p class="sh-over">${esc(t.overview)}</p>` : ""}
      <label class="f mv-on"><span>Vu le</span><input type="date" id="mv-date" value="${today()}" max="${today()}" /></label>
+     <label class="f mv-on"><span>Durée regardée (min)</span><input type="number" id="mv-min" min="1" max="600" inputmode="numeric" value="${t.runtime || 110}" /></label>
      ${seen ? b("watch", "↻ Revu") + b("unwatch", "✕ Pas vu, finalement", "danger-soft") : b("watch", "✓ Vu")}`,
   );
 }
-function movieAct(t, kind, date = today()) {
+function movieAct(t, kind, date = today(), minutes) {
   if (!t) return;
   vibrate();
   const d = date && date <= today() ? date : today();
   const at = d === today() ? new Date().toISOString() : new Date(`${d}T20:00:00`).toISOString();
   put("screenActions", { id: uid(), action: kind, title: t.id, ...(kind === "watch" ? { watchedAt: at } : {}) });
-  if (kind === "watch") logSeen(t.title, t.runtime || 110, SCREEN_TAG.key, d);
+  if (kind === "watch") logSeen(t.title, minutes || t.runtime || 110, SCREEN_TAG.key, d, "movie");
   else unlogSeen(t.title);
   patch("screen", t.id, kind === "watch" ? { status: "watched", lastWatchedAt: !t.lastWatchedAt || at > t.lastWatchedAt ? at : t.lastWatchedAt } : { status: "to_watch" });
 }
@@ -2048,7 +2058,7 @@ function consumedSheet() {
         const p = { status: finalOf(l), doneAt: today() };
         if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === today() ? it.prevStatus : it.status ?? "" });
         else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
-        logConsumed(l, text);
+        logConsumed(l, text, it);
         vibrate();
         toast(`✓ « ${text} » : ${finalOf(l).toLowerCase()} aujourd’hui`);
       },
@@ -2067,7 +2077,6 @@ function consumedHtml() {
 }
 
 // ---------- Bilans (mois et année) : états du jour, séries & films ----------
-const EP_LOG = / · S\d+ · É\d+$/;
 /** États du jour sur une période : jours bons / mixtes / plus durs, et nombre de jours par état. */
 function markStats(inP) {
   const counts = new Map();
@@ -2110,24 +2119,53 @@ function marksStatsHtml(st, prev, prevLabel) {
     <div class="ms-leg">${leg("var(--pop3)", "bons moments", st.good)}${leg("var(--pop2)", "mixtes", st.mixed)}${leg("var(--pop1)", "plus durs", st.hard)}</div>
     ${trend}<div class="ms-top">${top}</div>`;
 }
-/** Séries & films vus sur une période (d'après Ma journée et les films marqués vus). */
+// Même clé que sur l'ordinateur (une séance = même titre, même jour, comptée une fois).
+const vfold = (x) => (x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+const vkey = (d, k, title, se, n) => (k === "episode" ? `${d}|ep|${vfold(title)}|${se}|${n}` : `${d}|mv|${vfold(title)}`);
+const EP_PARTS = /^(.*) · S(\d+) · É(\d+)$/;
+/** Visionnages d'une période : ceux de l'ordinateur (Bingers, listes…), plus Ma journée et les films cochés ici. */
+function screenViewsP(inP) {
+  const out = new Map();
+  for (const [d, mv, key, label, min] of S.data?.prefs?.views ?? []) if (inP(d)) out.set(key, { d, k: mv === 2 ? "video" : mv ? "movie" : "episode", label, min });
+  for (const t of coll("screen")) {
+    if (t.kind !== "movie" || t.status !== "watched" || !t.lastWatchedAt) continue;
+    const d = isoOf(new Date(t.lastWatchedAt));
+    const key = vkey(d, "movie", t.title);
+    if (inP(d) && !out.has(key)) out.set(key, { d, k: "movie", label: t.title, min: t.runtime || 110 });
+  }
+  for (const l of coll("dayLogs")) {
+    if (l.tag !== SCREEN_TAG.key || !inP(l.date)) continue;
+    if (l.kind === "video") {
+      out.set(`${l.date}|vd|${vfold(l.text)}`, { d: l.date, k: "video", label: l.text, min: l.minutes || 0 });
+      continue;
+    }
+    const m = EP_PARTS.exec(l.text);
+    out.set(m ? vkey(l.date, "episode", m[1], Number(m[2]), Number(m[3])) : vkey(l.date, "movie", l.text), { d: l.date, k: m ? "episode" : "movie", label: m ? m[1] : l.text, show: m?.[1], min: l.minutes || 0 });
+  }
+  return [...out.values()];
+}
+/** Séries & films vus sur une période (toutes sources réunies). */
 function screenStatsHtml(inP, when) {
-  const logs = coll("dayLogs").filter((l) => l.tag === SCREEN_TAG.key && inP(l.date));
-  const eps = logs.filter((l) => EP_LOG.test(l.text));
-  const mins = logs.reduce((s, l) => s + (l.minutes || 0), 0);
-  const movies = coll("screen").filter((t) => t.kind === "movie");
-  const byName = new Map(movies.map((t) => [fold(t.title), t]));
+  const views = screenViewsP(inP);
+  const eps = views.filter((v) => v.k === "episode");
+  const filmViews = views.filter((v) => v.k === "movie");
+  const vids = views.filter((v) => v.k === "video");
+  const mins = views.reduce((s, v) => s + (v.min || 0), 0);
+  if (!views.length) return section("Séries & films", `<p class="muted">Rien de vu ${esc(when)}.</p>`, "c5");
+  const byName = new Map(coll("screen").filter((t) => t.kind === "movie").map((t) => [vfold(t.title), t]));
   const films = new Map();
-  for (const l of logs.filter((l) => !EP_LOG.test(l.text))) films.set(fold(l.text), byName.get(fold(l.text)) ?? { title: l.text, kind: "movie" });
-  for (const t of movies) if (t.status === "watched" && t.lastWatchedAt && inP(isoOf(new Date(t.lastWatchedAt)))) films.set(fold(t.title), t);
-  const shows = new Set(eps.map((l) => l.text.replace(EP_LOG, "")));
-  if (!films.size && !eps.length) return section("Séries & films", `<p class="muted">Rien de vu ${esc(when)}.</p>`, "c5");
+  for (const v of filmViews) films.set(vfold(v.label), byName.get(vfold(v.label)) ?? { title: v.label, kind: "movie" });
+  const showOf = (v) => v.show ?? String(v.label).replace(/ · S\d+ · É\d+$/, "");
+  const shows = new Map();
+  for (const v of eps) shows.set(showOf(v), (shows.get(showOf(v)) ?? 0) + 1);
+  const again = filmViews.length - films.size;
   const posters = [...films.values()].map((t) => `<div class="ms-film">${posterHtml(t, "ms-poster")}<small>${esc(t.title)}</small></div>`).join("");
   return section(
     "Séries & films",
-    `<div class="mm-kpis ms-kpis"><span><b>${films.size}</b>film${films.size > 1 ? "s" : ""}</span><span><b>${eps.length}</b>épisode${eps.length > 1 ? "s" : ""}</span><span><b>${mins ? fmtMin(mins) : "–"}</b>devant l’écran</span></div>
+    `<div class="mm-kpis ms-kpis"><span><b>${films.size}</b>film${films.size > 1 ? "s" : ""}${again > 0 ? ` <small>(+${again} revu${again > 1 ? "s" : ""})</small>` : ""}</span><span><b>${eps.length}</b>épisode${eps.length > 1 ? "s" : ""}</span><span><b>${mins ? fmtMin(mins) : "–"}</b>devant l’écran</span></div>
      ${posters ? `<div class="ms-films">${posters}</div>` : ""}
-     ${shows.size ? `<div class="chips">${[...shows].map((x) => `<span class="chip">📺 ${esc(x)} · ${eps.filter((l) => l.text.replace(EP_LOG, "") === x).length}</span>`).join("")}</div>` : ""}`,
+     ${vids.length ? `<p class="ms-vids">▶️ ${vids.length} vidéo${vids.length > 1 ? "s" : ""} et replay${vids.length > 1 ? "s" : ""}${vids.some((v) => !v.min) ? ` · ${vids.filter((v) => !v.min).length} sans durée` : ""}</p>` : ""}
+     ${shows.size ? `<div class="chips">${[...shows].sort((a, b) => b[1] - a[1]).map(([x, n]) => `<span class="chip">📺 ${esc(x)} · ${n}</span>`).join("")}</div>` : ""}`,
     "c5",
   );
 }
@@ -2503,8 +2541,9 @@ $sheet.addEventListener("click", (e) => {
     const t = find("screen", el.dataset.t);
     const k = el.dataset.k;
     const mvDate = $sheet.querySelector("#mv-date")?.value;
+    const mvMin = Number($sheet.querySelector("#mv-min")?.value) || undefined;
     closeSheet();
-    if (el.dataset.act2 === "movie") return movieAct(t, k, mvDate);
+    if (el.dataset.act2 === "movie") return movieAct(t, k, mvDate, mvMin);
     const e = { season: Number(el.dataset.s), number: Number(el.dataset.n) };
     if (k === "upto") return watchMany(t, epsOf(t).filter((x) => cmpEp(x, e) <= 0));
     if (k === "prevseason" || k === "prevall") return watchMany(t, epsOf(t).filter((x) => cmpEp(x, e) < 0 && (k === "prevall" || x.season === e.season)));
