@@ -3,7 +3,7 @@
 import { unb64url } from "./core.js";
 import { stickerSvg } from "./stickers.js";
 import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, workOff } from "./agenda-style.js";
-import { S, bind, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, sync, uid } from "./store.js";
+import { S, bind, checkPassword, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
 const $sheet = document.getElementById("sheet");
@@ -434,6 +434,7 @@ window.addEventListener("unhandledrejection", (e) => {
   if (!$app.innerHTML.trim()) showCrash(e.reason);
 });
 function renderScreen() {
+  if (!(N.tab === "plus" && N.more === "journal" && N.jtab === "journal")) (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
   try {
     applyTheme();
   } catch (err) {
@@ -1508,6 +1509,92 @@ function viewPlus() {
   };
 }
 
+// ---------- Journal : les jours d'avant protégés par un code à 6 chiffres ----------
+// Le code reste sur ce téléphone (seulement son empreinte). 5 erreurs : il faut le mot de passe du téléphone.
+const PIN_KEY = "bujo-poche-pin";
+const PINF_KEY = "bujo-poche-pinfails";
+const PJ = { open: false, mode: null, buf: "", first: "", err: "", busy: false };
+const b64 = (u8) => btoa(String.fromCharCode(...u8));
+async function pinDigest(pin, salt, iter) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: Uint8Array.from(atob(salt), (c) => c.charCodeAt(0)), iterations: iter }, k, 256);
+  return b64(new Uint8Array(bits));
+}
+const weakPin = (p) => /^(\d)\1{5}$/.test(p) || "0123456789".includes(p) || "9876543210".includes(p);
+function pastStart(change = false) {
+  PJ.err = "";
+  PJ.buf = "";
+  PJ.mode = (lsGet(PINF_KEY) || 0) >= 5 ? "password" : change || !lsGet(PIN_KEY) ? "setup1" : "ask";
+  if (change) PJ.open = false;
+  render();
+}
+async function pinDigit(d) {
+  if (PJ.busy) return;
+  if (d === "back") {
+    PJ.buf = PJ.buf.slice(0, -1);
+    return render();
+  }
+  PJ.buf = (PJ.buf + d).slice(0, 6);
+  render();
+  if (PJ.buf.length < 6) return;
+  const pin = PJ.buf;
+  PJ.buf = "";
+  if (PJ.mode === "setup1") {
+    if (weakPin(pin)) PJ.err = "Code trop simple (évitez 123456, 000000…).";
+    else (PJ.first = pin), (PJ.mode = "setup2"), (PJ.err = "");
+    return render();
+  }
+  if (PJ.mode === "setup2") {
+    if (pin !== PJ.first) {
+      PJ.mode = "setup1";
+      PJ.err = "Les deux codes ne correspondent pas. Recommencez.";
+      return render();
+    }
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    lsSet(PIN_KEY, { salt, iter: 150000, hash: await pinDigest(pin, salt, 150000) });
+    lsSet(PINF_KEY, 0);
+    PJ.first = "";
+    PJ.open = true;
+    PJ.mode = null;
+    vibrate();
+    return render();
+  }
+  const rec = lsGet(PIN_KEY);
+  PJ.busy = true;
+  const good = !!rec && (await pinDigest(pin, rec.salt, rec.iter)) === rec.hash;
+  PJ.busy = false;
+  if (good) {
+    lsSet(PINF_KEY, 0);
+    PJ.open = true;
+    PJ.mode = null;
+    PJ.err = "";
+    return render();
+  }
+  const fails = (lsGet(PINF_KEY) || 0) + 1;
+  lsSet(PINF_KEY, fails);
+  if (fails >= 5) {
+    PJ.mode = "password";
+    PJ.err = "Trop d’erreurs : tapez le mot de passe du téléphone.";
+  } else PJ.err = `Code incorrect. Encore ${5 - fails} essai${5 - fails > 1 ? "s" : ""}.`;
+  vibrate();
+  render();
+}
+function pastLockHtml() {
+  const head = `<div class="jd-bar"><h2>Les jours d’avant</h2></div>`;
+  if (!PJ.mode)
+    return `${head}<div class="pj-lock"><p>🔒 Les pages des jours d’avant sont protégées par ton code à 6 chiffres.</p><button class="primary" data-act="pastopen">Ouvrir les jours d’avant</button></div>`;
+  if (PJ.mode === "password")
+    return `${head}<form class="pj-lock" data-act="pastpw"><p class="err">${esc(PJ.err || "Tapez le mot de passe du téléphone.")}</p><input name="pw" type="password" placeholder="Mot de passe du téléphone" autocomplete="current-password" /><button class="primary">Ouvrir</button><button type="button" class="link" data-act="pastcancel">Annuler</button></form>`;
+  const title = PJ.mode === "setup1" ? "Choisis un code à 6 chiffres (le même que sur l’ordinateur, si tu veux)." : PJ.mode === "setup2" ? "Tape-le une deuxième fois." : "Code à 6 chiffres";
+  const dots = Array.from({ length: 6 }, (_, i) => `<i class="${i < PJ.buf.length ? "f" : ""}"></i>`).join("");
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"].map((d) => (d ? `<button type="button" data-act="pinkey" data-id="${d}">${d === "back" ? "⌫" : d}</button>` : "<span></span>")).join("");
+  return `${head}<div class="pj-lock"><p>${title}</p><div class="pj-dots ${PJ.err ? "shake" : ""}">${dots}</div>${PJ.err ? `<p class="err">${esc(PJ.err)}</p>` : ""}<div class="pj-keys">${keys}</div><button type="button" class="link" data-act="pastcancel">Annuler</button></div>`;
+}
+// L'appli passe en arrière-plan : les jours d'avant se referment.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
+});
+
 // ---------- Journal & ma journée ----------
 function viewJournal() {
   const seg = `<div class="seg"><button class="${N.jtab === "journee" ? "on" : ""}" data-act="jtab" data-id="journee">Ma journée</button><button class="${N.jtab === "journal" ? "on" : ""}" data-act="jtab" data-id="journal">Journal</button></div>`;
@@ -1545,7 +1632,7 @@ function viewJournal() {
           </div>
         </section>
         <div class="jd-under"><button class="link" data-act="newentry">+ une page pour un autre jour</button></div>
-        <div class="jd-bar"><h2>Les jours d’avant</h2><span class="sp"></span>${months
+        ${PJ.open ? "" : pastLockHtml()}${!PJ.open ? "" : `<div class="jd-bar"><h2>Les jours d’avant</h2><span class="sp"></span><button class="pj-relock" data-act="pastlock" aria-label="Refermer les jours d’avant">🔒</button>${months
           .slice(0, 4)
           .map((m) => `<button class="${m === sel ? "on" : ""}" data-act="jmonth" data-id="${m}">${MONTHS_SHORT_FR[Number(m.slice(5)) - 1]}</button>`)
           .join("")}${months.length > 4 ? `<select data-act-change="jmonth">${months.slice(4).map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${MONTHS_SHORT_FR[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join("")}<option value="" ${months.slice(4).includes(sel) ? "" : "selected"}>plus tôt…</option></select>` : ""}</div>
@@ -1557,7 +1644,7 @@ function viewJournal() {
                 : fiche(it),
             )
             .join("") || `<p class="empty">Les pages écrites s’afficheront ici.</p>`
-        }</div>`,
+        }</div><button class="link pj-change" data-act="pastchange">Changer mon code à 6 chiffres</button>`}`,
     };
   }
   const d = N.jday;
@@ -2581,6 +2668,21 @@ $app.addEventListener("click", (e) => {
       else patch("listItems", id, { status: i.prevStatus || statusesOf(find("lists", i.listId))[0], doneAt: undefined, prevStatus: undefined });
       return toast(`« ${itemLabel(i.text)} » retiré d’aujourd’hui`);
     }
+    case "pastopen":
+      return pastStart();
+    case "pastchange":
+      return pastStart(true);
+    case "pastcancel":
+      PJ.mode = null;
+      PJ.err = "";
+      PJ.buf = "";
+      return render();
+    case "pastlock":
+      PJ.open = false;
+      PJ.mode = null;
+      return render();
+    case "pinkey":
+      return pinDigit(id);
     case "yearmonth":
       return go({ more: "mois", rmonth: id, project: null });
     case "ryear":
@@ -2883,6 +2985,18 @@ $app.addEventListener("submit", async (e) => {
   const f = e.target;
   const act = f.dataset.act;
   if (act === "connect") return doConnect(f);
+  if (act === "pastpw") {
+    const okPw = await checkPassword(f.pw.value);
+    if (!okPw) {
+      PJ.err = "Mot de passe incorrect.";
+      return render();
+    }
+    lsSet(PINF_KEY, 0);
+    PJ.open = true;
+    PJ.mode = null;
+    PJ.err = "";
+    return render();
+  }
   const raw = f.t?.value ?? "";
   const parts = raw.split(/\n|,(?=\s*\S)/).map((s) => s.trim()).filter(Boolean);
   if (!parts.length) return;

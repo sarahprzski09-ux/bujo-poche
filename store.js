@@ -297,6 +297,12 @@ export async function reconnect(password) {
   if (!token) throw new Error("Le jeton ne s’ouvre plus avec ce mot de passe : reliez le téléphone avec le QR code.");
   await connect(S.cfg, token, password);
 }
+/** Le mot de passe du téléphone est-il le bon ? (sans rien changer) */
+export async function checkPassword(password) {
+  if (!S.cfg?.tokenEnc || !password) return false;
+  const tmp = await deriveKey(password, S.cfg.salt, S.cfg.iter);
+  return !!(await openText(tmp, S.cfg.tokenEnc.iv, S.cfg.tokenEnc.data).catch(() => null));
+}
 async function logoutKey(msg) {
   await dbSet("k", "key", null);
   S.key = null;
