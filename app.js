@@ -2,7 +2,7 @@
 // Aujourd'hui · Agenda · Listes · Journal & ma journée · Projets & appart, synchronisés (chiffrés) avec Bujo sur l'ordinateur.
 import { unb64url } from "./core.js";
 import { stickerSvg } from "./stickers.js";
-import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, workOff } from "./agenda-style.js";
+import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, setMarkConfig, workOff } from "./agenda-style.js";
 import { S, bind, checkPassword, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
@@ -434,6 +434,7 @@ window.addEventListener("unhandledrejection", (e) => {
   if (!$app.innerHTML.trim()) showCrash(e.reason);
 });
 function renderScreen() {
+  setMarkConfig(S.data?.prefs?.marks); // mes états du jour, réglés sur l'ordinateur
   if (!(N.tab === "plus" && N.more === "journal" && N.jtab === "journal")) (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
   try {
     applyTheme();
@@ -787,8 +788,9 @@ function viewAgenda() {
   const mk = markOf(d);
   const cur = mk?.marks ?? [];
   const markBtn = (x) => `<button class="${cur.includes(x.k) ? "on" : ""}" data-act="mark" data-id="${x.k}">${x.icon} ${esc(x.label)}</button>`;
-  const marksHtml = `<p class="ag-mh">Les bons moments</p><div class="ag-marks">${DAY_MARKS.filter((x) => x.good || x.off).map(markBtn).join("")}</div>
-    <p class="ag-mh">Les jours plus durs</p><div class="ag-marks">${DAY_MARKS.filter((x) => !x.good && !x.off).map(markBtn).join("")}</div>
+  const shownM = DAY_MARKS.filter((x) => !x.hidden || cur.includes(x.k));
+  const marksHtml = `<p class="ag-mh">Les bons moments</p><div class="ag-marks">${shownM.filter((x) => x.good || x.off).map(markBtn).join("")}</div>
+    <p class="ag-mh">Les jours plus durs</p><div class="ag-marks">${shownM.filter((x) => !x.good && !x.off).map(markBtn).join("")}</div>
     ${cur.includes("vacances") ? `<p class="fine">🌴 Vacances : le travail disparaît de ce jour.</p>` : cur.includes("malade") ? `<label class="nowork"><input type="checkbox" data-act="nowork" ${mk?.noWork ? "checked" : ""} /> Pas de travail ce jour-là</label>` : ""}`;
   return {
     title: "Agenda",

@@ -37,7 +37,7 @@ export const PATTERNS = [
 export const patternCss = (k) => PATTERNS.find((p) => p.k === (k ?? ""))?.css ?? "none";
 
 /** États du jour (petit bouton ⌄ sous chaque jour) : pour se souvenir et faire des statistiques plus tard. */
-export const DAY_MARKS = [
+const BASE_MARKS = [
   { k: "vacances", label: "Vacances", icon: "🌴", off: true }, // le travail disparaît
   // Les bons moments
   { k: "belle", label: "Belle journée", icon: "✨", good: true },
@@ -68,6 +68,36 @@ export const DAY_MARKS = [
   { k: "stress", label: "Stress", icon: "🌀" },
   { k: "sommeil", label: "Mauvaise nuit", icon: "🌙" },
 ];
+/** Liste en usage (la même partout) : ceux de Bujo, plus les miens, rangés comme je veux. `hidden` : plus proposé. */
+export const DAY_MARKS = BASE_MARKS.map((m) => ({ ...m }));
+let markCfgKey = "";
+/**
+ * Mes états du jour : `custom` (ajoutés : k, label, icon), `cat` (k → "good" | "hard"), `hidden` (k cachés), `order` (k dans l'ordre).
+ * Modifie DAY_MARKS sur place, pour que tout ce qui l'utilise suive.
+ */
+export function setMarkConfig(cfg) {
+  const key = JSON.stringify(cfg ?? null);
+  if (key === markCfgKey) return;
+  markCfgKey = key;
+  const cat = cfg?.cat ?? {};
+  const hidden = new Set(cfg?.hidden ?? []);
+  const custom = (cfg?.custom ?? []).filter((m) => m && m.k && m.label && !BASE_MARKS.some((b) => b.k === m.k));
+  const list = [...BASE_MARKS, ...custom.map((m) => ({ k: m.k, label: String(m.label), icon: m.icon || "•", mine: true }))].map((m) => {
+    if (m.off) return { ...m, hidden: hidden.has(m.k) || undefined };
+    const c = cat[m.k];
+    return { ...m, good: c ? c === "good" : !!m.good, hidden: hidden.has(m.k) || undefined };
+  });
+  // Ordre choisi (glisser-déposer) ; les autres gardent leur place d'origine, après.
+  const order = cfg?.order ?? [];
+  const pos = (k, i) => {
+    const o = order.indexOf(k);
+    return o < 0 ? 1000 + i : o;
+  };
+  const sorted = list.map((m, i) => [m, pos(m.k, i)]).sort((a, b) => a[1] - b[1]).map(([m]) => m);
+  DAY_MARKS.splice(0, DAY_MARKS.length, ...sorted);
+}
+/** Les états proposés dans les menus (sans les cachés). */
+export const shownMarks = () => DAY_MARKS.filter((m) => !m.hidden);
 export const markIcons = (ks) => (ks ?? []).map((k) => DAY_MARKS.find((m) => m.k === k)?.icon ?? "").join("");
 /** Pas de travail ce jour-là : vacances, ou « malade » avec la case cochée. */
 export const workOff = (m) => !!m && ((m.marks ?? []).includes("vacances") || (!!m.noWork && (m.marks ?? []).includes("malade")));
