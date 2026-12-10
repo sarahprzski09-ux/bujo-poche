@@ -82,7 +82,9 @@ export function setMarkConfig(cfg) {
   const cat = cfg?.cat ?? {};
   const hidden = new Set(cfg?.hidden ?? []);
   const custom = (cfg?.custom ?? []).filter((m) => m && m.k && m.label && !BASE_MARKS.some((b) => b.k === m.k));
-  const list = [...BASE_MARKS, ...custom.map((m) => ({ k: m.k, label: String(m.label), icon: m.icon || "•", mine: true }))].map((m) => {
+  const ed = cfg?.edit ?? {};
+  const list = [...BASE_MARKS, ...custom.map((m) => ({ k: m.k, label: String(m.label), icon: m.icon || "•", mine: true }))].map((m0) => {
+    const m = { ...m0, icon: ed[m0.k]?.icon || m0.icon, label: ed[m0.k]?.label || m0.label };
     if (m.off) return { ...m, hidden: hidden.has(m.k) || undefined };
     const c = cat[m.k];
     return { ...m, good: c ? c === "good" : !!m.good, hidden: hidden.has(m.k) || undefined };

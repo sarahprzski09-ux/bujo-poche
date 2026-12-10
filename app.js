@@ -905,7 +905,149 @@ function viewLists() {
 function stars(n) {
   return n ? `<span class="stars">${"★".repeat(n)}${"☆".repeat(5 - n)}</span>` : "";
 }
+// ---------- Cadeaux (comme sur l'ordinateur) ----------
+const ME = "Moi";
+const GIFT_STEPS = ["Idée", "Acheté", "Emballé", "Offert"];
+const STEP_ICON = { Idée: "💡", Acheté: "🛍", Emballé: "🎀", Offert: "🎁" };
+const isGiftList = (l) => !!l?.gift || /cadeau/.test(norm(l?.name ?? ""));
+const eur = (n) => `${Math.round(n * 100) / 100} €`.replace(".", ",");
+const stepOf = (i) => (GIFT_STEPS.includes(i.status) ? i.status : "Idée");
+const giftWho = (p) => (p === ME ? "moi" : p);
+/** Mes personnes : celles réglées sur l'ordinateur, plus les prénoms déjà utilisés. */
+function giftPeople() {
+  const used = coll("listItems").flatMap((i) => [i.for, i.paidBy, ...(i.with ?? [])]);
+  return [...new Set([...(S.data?.prefs?.giftPeople ?? []), ...used].map((x) => (x ?? "").trim()).filter((x) => x && x !== ME))].sort((a, b) => a.localeCompare(b, "fr"));
+}
+/** Qui doit combien, deux personnes à la fois (même calcul que sur l'ordinateur). */
+function giftPairDebts(items, settled = []) {
+  const pairs = new Map();
+  const push = (l) => {
+    const [a, b] = [l.from, l.to].sort((x, y) => x.localeCompare(y));
+    const k = `${a}|${b}`;
+    if (!pairs.has(k)) pairs.set(k, { a, b, lines: [] });
+    pairs.get(k).lines.push(l);
+  };
+  for (const i of items) {
+    const who = [...new Set((i.with ?? []).filter(Boolean))];
+    if (!i.price || !who.length) continue;
+    const payer = i.paidBy?.trim() || ME;
+    for (const p of who) if (p !== payer) push({ label: i.text, calc: `${eur(i.price)} ÷ ${who.length}`, from: p, to: payer, amount: i.price / who.length });
+  }
+  for (const r of settled) push({ label: "Déjà remboursé", calc: r.at ? dateOf(r.at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "", from: r.to, to: r.from, amount: r.amount, refund: true });
+  const out = [];
+  for (const { a, b, lines } of pairs.values()) {
+    const net = lines.reduce((s, l) => s + (l.from === a ? l.amount : -l.amount), 0);
+    if (Math.abs(net) < 0.005) continue;
+    out.push(net > 0 ? { from: a, to: b, amount: Math.round(net * 100) / 100, lines } : { from: b, to: a, amount: Math.round(-net * 100) / 100, lines });
+  }
+  return out.sort((x, y) => y.amount - x.amount);
+}
+function viewGifts(list, items) {
+  const g = list.gift ?? {};
+  const f = N.gfilter[list.id] ?? "";
+  const spent = items.filter((i) => stepOf(i) !== "Idée").reduce((s, i) => s + (i.price ?? 0), 0);
+  const planned = items.reduce((s, i) => s + (i.price ?? 0), 0);
+  const found = items.filter((i) => stepOf(i) !== "Idée").length;
+  const days = g.date ? Math.round((+dateOf(g.date) - +dateOf(today())) / 86400000) : null;
+  const when = g.occasion || g.date ? `<p class="gf-when">${esc(list.icon)} ${esc(g.occasion ?? "")}${g.occasion && g.date ? " · " : ""}${g.date ? esc(dateOf(g.date).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })) : ""}${days == null ? "" : `<b>${days > 1 ? ` · dans ${days} jours` : days === 1 ? " · demain" : days === 0 ? " · aujourd’hui !" : " · c’est passé"}</b>`}</p>` : "";
+  const budget = g.budget ?? 0;
+  const kpis = `<div class="mm-kpis gf-kpis"><span><b>${eur(spent)}</b>dépensés</span><span><b>${budget ? eur(budget) : planned ? eur(planned) : "–"}</b>${budget ? "budget" : "prévus"}</span><span><b>${found} / ${items.length}</b>trouvés</span></div>${budget ? `<div class="gf-bar ${spent > budget ? "over" : ""}"><i style="width:${Math.min(100, (100 * spent) / budget)}%"></i></div>` : ""}`;
+  const debts = giftPairDebts(items, g.settled ?? []);
+  const shared = items.some((i) => i.price && i.with?.length);
+  const money = shared
+    ? section(
+        "💸 Qui doit combien",
+        `<p class="fine">Chacun doit sa part (prix ÷ participants) à qui a acheté ; entre deux personnes, ça se compense. Touchez une ligne pour le calcul.</p>${
+          debts
+            .map(
+              (d) => `<details class="gf-debt-box"><summary><span><b>${esc(d.from === ME ? "Je" : d.from)}</b> ${d.from === ME ? "dois" : "doit"} <b>${eur(d.amount)}</b> à <b>${esc(giftWho(d.to))}</b></span></summary>
+                <ul class="gf-calc">${d.lines
+                  .map((l) => `<li><span>${esc(l.label)} <small>${esc(l.calc)}</small></span><b class="${l.from === d.from ? "" : "minus"}">${l.from === d.from ? "+" : "−"} ${eur(l.amount)}</b></li>`)
+                  .join("")}<li class="total"><span>Reste</span><b>${eur(d.amount)}</b></li></ul>
+                <button class="btn wide" data-act="gfrefund" data-id="${list.id}" data-from="${esc(d.from)}" data-to="${esc(d.to)}" data-amt="${d.amount}">✓ Remboursé</button></details>`,
+            )
+            .join("") || `<p class="muted">Tout le monde est à jour ✦</p>`
+        }`,
+        "c4",
+      )
+    : "";
+  const filters = `<div class="filters"><button class="${!f ? "on" : ""}" data-act="gfilter" data-id="">Tout · ${items.length}</button>${GIFT_STEPS.map((s) => `<button class="${f === s ? "on" : ""}" data-act="gfilter" data-id="${s}">${STEP_ICON[s]} ${items.filter((i) => stepOf(i) === s).length}</button>`).join("")}</div>`;
+  const shown = items.filter((i) => !f || stepOf(i) === f).sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
+  const people = [...new Set(shown.map((i) => i.for?.trim() || ""))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "fr")));
+  const row = (i) => {
+    const src = image(i.image);
+    const st = stepOf(i);
+    const sub = [i.price ? eur(i.price) : "", i.shop, i.with?.length ? `payé par ${giftWho(i.paidBy?.trim() || ME)} · ${i.with.length} pers.` : ""].filter(Boolean).join(" · ");
+    return `<li class="gf-row ${st === "Offert" ? "done" : ""}"><span class="gf-img" data-act="gitem" data-id="${i.id}">${src ? `<img src="${src}" alt="" />` : esc(list.icon)}</span><span class="grow" data-act="gitem" data-id="${i.id}"><b>${esc(i.text)}</b>${sub ? `<small class="muted d-block">${esc(sub)}</small>` : ""}</span>
+      <span class="gf-steps">${GIFT_STEPS.map((s) => `<button class="${st === s ? "on" : GIFT_STEPS.indexOf(s) < GIFT_STEPS.indexOf(st) ? "past" : ""}" data-act="gstep" data-id="${i.id}" data-s="${s}" aria-label="${s}">${STEP_ICON[s]}</button>`).join("")}</span></li>`;
+  };
+  const groups = people
+    .map((p) => {
+      const mine = shown.filter((i) => (i.for?.trim() || "") === p);
+      const tot = mine.reduce((s, i) => s + (i.price ?? 0), 0);
+      return `<h3 class="gf-who">${p ? `🎈 ${esc(p)}` : "❓ Pour qui ?"} <small>${mine.length} · ${tot ? eur(tot) : ""}</small></h3><ul class="rows card">${mine.map(row).join("")}</ul>`;
+    })
+    .join("");
+  return {
+    back: true,
+    title: `${list.icon} ${list.name}`,
+    bar: `<button class="edit" data-act="editlist" aria-label="Réglages de la liste">⚙︎ Liste</button>`,
+    body: `${when}${kpis}${money}${filters}${groups || `<p class="empty">Pas encore d’idée : touchez + pour noter un cadeau.</p>`}`,
+    foot: `<button class="fab" data-act="newgitem" aria-label="Ajouter">+</button>`,
+  };
+}
+/** Étiquettes de personnes (une seule = boutons radio ; plusieurs = cases à cocher). */
+const peopleChips = (name, cur, multi, withMe = true) => {
+  const sel = new Set(Array.isArray(cur) ? cur : cur ? [cur] : []);
+  const list = [...new Set([...(withMe ? [ME] : []), ...giftPeople(), ...sel])];
+  return `<div class="radios pp">${list.map((p) => `<label><input type="${multi ? "checkbox" : "radio"}" name="${name}" value="${esc(p)}" ${sel.has(p) ? "checked" : ""} /><span>${p === ME ? "🙋 Moi" : esc(p)}</span></label>`).join("")}</div><input name="${name}-new" placeholder="+ une autre personne" autocomplete="off" />`;
+};
+function giftItemSheet(list, it) {
+  const isNew = !it;
+  it = it ?? { id: uid(), listId: list.id, text: "", status: N.gfilter[list.id] || "Idée", order: Date.now() };
+  const src = image(it.image);
+  openSheet(
+    isNew ? "Nouveau cadeau" : esc(it.text),
+    `${src ? `<img class="sheet-img" src="${src}" alt="" />` : ""}
+     ${fld("Cadeau", `<input name="text" value="${esc(it.text)}" required ${isNew ? "autofocus" : ""} />`)}
+     ${radios("status", GIFT_STEPS.map((s) => [s, `${STEP_ICON[s]} ${s}`]), stepOf(it))}
+     <div class="f"><span>Pour</span>${peopleChips("for", it.for, false, false)}</div>
+     <div class="two">${fld("Prix (€)", `<input name="price" type="number" step="0.01" min="0" inputmode="decimal" value="${it.price ?? ""}" />`)}${fld("Où l’acheter", `<input name="shop" value="${esc(it.shop ?? "")}" />`)}</div>
+     <div class="f"><span>Acheté par</span>${peopleChips("paidBy", it.paidBy || ME, false)}</div>
+     <div class="f"><span>Qui participe ? <small class="muted">(parts égales ; qui achète est coché tout seul)</small></span>${peopleChips("with", it.with ?? [], true)}</div>
+     ${fld("Lien de la boutique", `<input name="link" type="url" value="${esc(it.link ?? "")}" placeholder="https://…" />`)}
+     ${fld("Note", `<textarea name="note" rows="2" placeholder="Taille, couleur, idée d’emballage…">${esc(it.note ?? "")}</textarea>`)}`,
+    {
+      submit: (fd) => {
+        const form = $sheet.querySelector("form");
+        const many = [...form.querySelectorAll('input[name="with"]:checked')].map((x) => x.value);
+        const extra = (fd["with-new"] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+        const forWho = (fd["for-new"] ?? "").trim() || fd.for || undefined;
+        const payer = (fd["paidBy-new"] ?? "").trim() || fd.paidBy || ME;
+        let withList = [...new Set([...many, ...extra])];
+        if (withList.length || payer !== ME) withList = [...new Set([payer, ...withList])];
+        const status = fd.status || "Idée";
+        put("listItems", {
+          ...it,
+          text: fd.text.trim(),
+          status,
+          for: forWho,
+          price: Number(fd.price) || undefined,
+          shop: fd.shop.trim() || undefined,
+          paidBy: payer === ME ? undefined : payer,
+          with: withList.length ? withList : undefined,
+          link: fd.link.trim() || undefined,
+          note: fd.note.trim() || undefined,
+          doneAt: status === "Offert" ? it.doneAt ?? today() : undefined,
+        });
+      },
+      del: isNew ? null : () => remove("listItems", it.id),
+    },
+  );
+}
+
 function viewGallery(list, items) {
+  if (isGiftList(list)) return viewGifts(list, items);
   const st = statusesOf(list);
   const f = N.gfilter[list.id] ?? "";
   const sorted = items.filter((i) => !f || (f === "@fav" ? i.reaction === "fav" : (i.status || st[0]) === f)).sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
@@ -2956,9 +3098,22 @@ $app.addEventListener("click", (e) => {
       saveNav();
       return render();
     case "gitem":
-      return galleryItemSheet(find("lists", N.list), find("listItems", id));
+      return isGiftList(find("lists", N.list)) ? giftItemSheet(find("lists", N.list), find("listItems", id)) : galleryItemSheet(find("lists", N.list), find("listItems", id));
     case "newgitem":
-      return galleryItemSheet(find("lists", N.list));
+      return isGiftList(find("lists", N.list)) ? giftItemSheet(find("lists", N.list)) : galleryItemSheet(find("lists", N.list));
+    case "gstep": {
+      const i = find("listItems", id);
+      if (!i) return;
+      vibrate();
+      return patch("listItems", id, { status: el.dataset.s, doneAt: el.dataset.s === "Offert" ? i.doneAt ?? today() : undefined });
+    }
+    case "gfrefund": {
+      const l = find("lists", id);
+      if (!l) return;
+      vibrate();
+      const g = l.gift ?? {};
+      return put("lists", { ...l, gift: { ...g, settled: [...(g.settled ?? []), { id: uid(), from: el.dataset.from, to: el.dataset.to, amount: Number(el.dataset.amt), at: today() }] } });
+    }
     // Journal
     case "jtab":
       return go({ jtab: id }, { replace: true });
