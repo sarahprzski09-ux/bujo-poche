@@ -116,7 +116,7 @@ const evStyle = (ev) => `--c:${ev.color || pop(ev.pop)};--pat:${patternCss(ev.pa
 /** Statuts d'une galerie, selon le nom de la liste — comme dans Bujo. */
 function statusesOf(l) {
   const n = norm(l.name);
-  if (/cadeau/.test(n)) return ["Idée", "Acheté", "Offert"];
+  if (l.gift || /cadeau/.test(n)) return ["Idée", "Acheté", "Emballé", "Offert"];
   if (/musique|playlist|album|chanson|son/.test(n)) return ["À écouter", "En boucle", "Écouté"];
   if (/livre|lecture|bd|roman/.test(n)) return ["À lire", "En cours", "Abandonné", "Lu", "À relire"];
   if (l.source === "video" || /vid[ée]o|youtube|twitch|replay|stream/.test(n)) return ["À regarder", "En cours", "Vu", "À revoir"];
