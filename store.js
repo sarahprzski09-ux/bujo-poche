@@ -235,8 +235,29 @@ export function remove(k, ids) {
 }
 
 // ---------- Images (paquets chiffrés, gardés sur le téléphone) ----------
-const imgs = new Map(); // id → image
+const imgs = new Map(); // id → image (adresse « blob: » légère, pas l'image entière dans la page)
 const loading = new Set();
+/** Une image « data: » devient une adresse « blob: » : la page reste légère, même avec des centaines d'affiches. */
+function toUrl(src) {
+  if (typeof src !== "string" || !src.startsWith("data:")) return src;
+  try {
+    const comma = src.indexOf(",");
+    const head = src.slice(5, comma);
+    const mime = head.split(";")[0] || "image/jpeg";
+    const bin = head.includes(";base64") ? atob(src.slice(comma + 1)) : decodeURIComponent(src.slice(comma + 1));
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([u8], { type: mime }));
+  } catch {
+    return src;
+  }
+}
+// Plusieurs paquets d'images arrivent souvent d'un coup : un seul nouveau dessin pour tous.
+let imgRedraw = 0;
+const redrawSoon = () => {
+  clearTimeout(imgRedraw);
+  imgRedraw = setTimeout(() => onChange(), 120);
+};
 /** Image d'une référence « img:… » (chargée en arrière-plan si besoin). */
 export function image(ref) {
   if (!ref?.startsWith("img:")) return "";
@@ -260,8 +281,8 @@ async function loadBundle(name) {
     }
     if (!text) throw new Error();
     const pack = await open(S.key, text);
-    for (const [id, src] of Object.entries(pack)) imgs.set(id, src);
-    onChange();
+    for (const [id, src] of Object.entries(pack)) if (!imgs.has(id)) imgs.set(id, toUrl(src));
+    redrawSoon();
   } catch {
     setTimeout(() => loading.delete(name), 30000); // nouvel essai plus tard
     return;

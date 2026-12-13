@@ -1046,12 +1046,51 @@ function giftItemSheet(list, it) {
   );
 }
 
+// ---------- Chercher un film ou une série (l'ordinateur cherche chez Bingers, le téléphone choisit) ----------
+const SRC_LABEL = { film: "🎬 Film", serie: "📺 Série" };
+const asksOf = (source) => coll("deck").filter((c) => (c.state === "ask" || c.state === "answered") && (!source || c.source === source)).sort((a, b) => b.createdAt - a.createdAt);
+const resultsOf = (askId) => coll("deck").filter((c) => c.state === "result" && c.ask === askId);
+function askSearch(source, q) {
+  q = String(q ?? "").trim();
+  if (!q || !targetList(source)) return;
+  // Même recherche déjà demandée : on ne la redemande pas.
+  if (asksOf(source).some((a) => fold(a.title) === fold(q))) return toast("Cette recherche est déjà demandée");
+  const id = uid();
+  put("deck", { id, key: `ask:${id}`, source, title: q, reason: "recherche", state: "ask", createdAt: Date.now() });
+  vibrate();
+  toast("🔎 Recherche envoyée à l’ordinateur");
+}
+function searchesHtml(source) {
+  const asks = asksOf(source);
+  if (!asks.length) return "";
+  const block = (a) => {
+    const res = resultsOf(a.id);
+    const head = `<div class="ask-head"><b>« ${esc(a.title)} »</b><small>${SRC_LABEL[a.source] ?? ""}</small><button class="x" data-act="dropask" data-id="${a.id}" aria-label="Retirer cette recherche">✕</button></div>`;
+    if (a.state === "ask") return `<div class="ask">${head}<p class="muted small">⏳ L’ordinateur cherche… (Bujo doit être ouvert sur l’ordinateur)</p></div>`;
+    if (!res.length) return `<div class="ask">${head}<p class="muted small">${esc(a.note || "Rien trouvé.")}</p></div>`;
+    return `<div class="ask">${head}<ul class="rows">${res
+      .map((c) => {
+        const img = image(c.image);
+        return `<li class="row un"><span class="un-img">${img ? `<img src="${img}" alt="" loading="lazy" />` : a.source === "serie" ? "📺" : "🎬"}</span><span class="grow"><b>${esc(c.title)}</b>${c.meta ? `<small class="muted d-block">${esc(c.meta)}</small>` : ""}</span><button class="pill" data-act="pickres" data-id="${c.id}">+ Ajouter</button></li>`;
+      })
+      .join("")}</ul></div>`;
+  };
+  return section(`🔎 Recherches <small>${asks.length}</small>`, asks.map(block).join(""), "c3");
+}
+const askForm = (source) =>
+  targetList(source) ? `<form class="inline-add ask-form" data-act="askfind" data-src="${source}"><input name="t" data-k="ask-${source}" placeholder="${source === "serie" ? "Chercher une série à ajouter…" : "Chercher un film à ajouter…"}" autocomplete="off" enterkeyhint="search" /><button aria-label="Chercher">🔎</button></form>` : "";
+
+/** Combien d'affiches montrer dans la liste ouverte (et pour quel filtre). */
+const GMORE = { list: null, f: null, n: 40 };
 function viewGallery(list, items) {
   if (isGiftList(list)) return viewGifts(list, items);
   const st = statusesOf(list);
   const f = N.gfilter[list.id] ?? "";
   const sorted = items.filter((i) => !f || (f === "@fav" ? i.reaction === "fav" : (i.status || st[0]) === f)).sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
-  const shown = sorted.filter((i) => i.reaction !== "dislike");
+  // Par paquets de 40 : une liste de centaines d'affiches reste rapide (le reste avec « Voir les suivants »).
+  const all = sorted.filter((i) => i.reaction !== "dislike");
+  const limit = GMORE.list === list.id && GMORE.f === f ? GMORE.n : 40;
+  const shown = all.slice(0, limit);
   const disliked = sorted.filter((i) => i.reaction === "dislike");
   const kept = items.filter((i) => i.reaction !== "dislike");
   const favs = kept.filter((i) => i.reaction === "fav").length;
@@ -1069,10 +1108,12 @@ function viewGallery(list, items) {
     title: `${list.icon} ${list.name}`,
     bar: `<button class="edit" data-act="editlist" aria-label="Réglages de la liste">⚙︎ Liste</button>`,
     body: `
+      ${list.source === "film" || list.source === "serie" ? askForm(list.source) + searchesHtml(list.source) : ""}
       <div class="filters"><button class="${!f ? "on" : ""}" data-act="gfilter" data-id="">Tout · ${kept.length}</button>${st
         .map((s) => `<button class="${f === s ? "on" : ""}" data-act="gfilter" data-id="${esc(s)}">${esc(s)} · ${kept.filter((i) => (i.status || st[0]) === s).length}</button>`)
         .join("")}${favs ? `<button class="${f === "@fav" ? "on" : ""}" data-act="gfilter" data-id="@fav">★ Favoris · ${favs}</button>` : ""}</div>
       <div class="gallery">${shown.map(card).join("") || `<p class="empty">Rien ici pour l’instant.</p>`}</div>
+      ${all.length > shown.length ? `<button class="btn wide g-more" data-act="gmore">Voir les ${Math.min(40, all.length - shown.length)} suivants · encore ${all.length - shown.length}</button>` : ""}
       ${disliked.length ? `<details class="basket"><summary>👎 Pas aimés · ${disliked.length}</summary><div class="gallery">${disliked.map(card).join("")}</div></details>` : ""}`,
     foot: `<button class="fab" data-act="newgitem" aria-label="Ajouter">+</button>`,
   };
@@ -1354,14 +1395,14 @@ function viewEcrans() {
   const waiting = coll("screenActions").length;
   const note = waiting ? `<p class="fine center">${waiting} action${waiting > 1 ? "s" : ""} en attente : Bujo sur l’ordinateur les enverra à Bingers.</p>` : "";
   let body;
-  if (!all.length) {
+  if (!all.length && !N.q.trim()) {
     body = `<p class="empty">Aucune série ni aucun film pour l’instant.<br /><small>Reliez Bingers dans Bujo sur l’ordinateur (rubrique Écrans) : tout arrivera ici à la synchro.</small></p>`;
   } else if (N.q.trim()) {
     const q = fold(N.q.trim());
     const found = all.filter((t) => fold(t.title).includes(q)).sort((a, b) => a.title.localeCompare(b.title));
     const lists = [["serie", "📺 Série"], ["film", "🎬 Film"]].filter(([src]) => targetList(src));
     const addHtml = lists.length
-      ? `<div class="ec-add"><p class="muted small">Pas dans votre bibliothèque ? Ajoutez « ${esc(N.q.trim())} » à voir : Bujo sur l’ordinateur le retrouvera chez Bingers.</p><div class="ec-addb">${lists.map(([src, l]) => `<button class="btn" data-act="ecadd" data-id="${src}">+ ${l}</button>`).join("")}</div></div>`
+      ? `<div class="ec-add"><p class="muted small">Pas dans votre bibliothèque ? L’ordinateur peut chercher « ${esc(N.q.trim())} » chez Bingers (avec l’affiche) :</p><div class="ec-addb">${lists.map(([src, l]) => `<button class="btn" data-act="askq" data-id="${src}">🔎 ${l}</button>`).join("")}</div><p class="fine">ou l’ajouter tel quel : ${lists.map(([src, l]) => `<button class="link" data-act="ecadd" data-id="${src}">+ ${l}</button>`).join(" ")}</p></div>`
       : "";
     const pending = coll("listItems").filter((i) => !i.bingers && fold(i.text).includes(q) && lists.some(([src]) => targetList(src)?.id === i.listId));
     body =
@@ -1402,7 +1443,7 @@ function viewEcrans() {
       `<p class="fine center">Pour revoir des épisodes ou reprendre une série : onglet Séries, ou cherchez-la ci-dessus.</p>`;
   }
   const conso = N.etab === "suivre" && !N.q.trim() ? consumedHtml() : "";
-  return { title: "Séries & films", script: "et ce que j’ai vu ou lu", head: seg + search, body: note + conso + body };
+  return { title: "Séries & films", script: "et ce que j’ai vu ou lu", head: seg + search, body: note + searchesHtml() + conso + body };
 }
 
 /** Pas encore d'épisodes pour cette série : on les demande à l'ordinateur. */
@@ -3096,7 +3137,37 @@ $app.addEventListener("click", (e) => {
     case "gfilter":
       N.gfilter = { ...N.gfilter, [N.list]: id };
       saveNav();
+      render();
+      // On revient en haut des affiches pour voir tout de suite le changement.
+      if ((document.querySelector(".gallery")?.getBoundingClientRect().top ?? 0) < 0) document.querySelector("main .filters")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    case "askq":
+      askSearch(id, N.q);
+      N.q = "";
       return render();
+    case "dropask": {
+      const ids = [id, ...resultsOf(id).map((c) => c.id)];
+      remove("deck", ids);
+      return render();
+    }
+    case "pickres": {
+      const c = find("deck", id);
+      const l = c && targetList(c.source);
+      if (!c || !l) return;
+      // Déjà dans la liste (même fiche Bingers) : on ne l'ajoute pas deux fois.
+      const dup = coll("listItems").find((i) => i.listId === l.id && ((c.bingers && i.bingers === c.bingers) || fold(i.text) === fold(c.title)));
+      if (!dup) put("listItems", { id: uid(), listId: l.id, text: c.title, meta: c.meta, ref: c.ref, bingers: c.bingers, image: c.image, status: statusesOf(l)[0], order: Date.now() });
+      vibrate();
+      toast(dup ? `Déjà dans ${l.name}` : `✓ Ajouté à ${l.name}`);
+      remove("deck", [c.ask, ...resultsOf(c.ask).map((x) => x.id)]);
+      return render();
+    }
+    case "gmore": {
+      const f = N.gfilter[N.list] ?? "";
+      const n = GMORE.list === N.list && GMORE.f === f ? GMORE.n : 40;
+      Object.assign(GMORE, { list: N.list, f, n: n + 40 });
+      return render();
+    }
     case "gitem":
       return isGiftList(find("lists", N.list)) ? giftItemSheet(find("lists", N.list), find("listItems", id)) : galleryItemSheet(find("lists", N.list), find("listItems", id));
     case "newgitem":
@@ -3197,6 +3268,11 @@ $app.addEventListener("submit", async (e) => {
     return render();
   }
   const raw = f.t?.value ?? "";
+  if (act === "askfind") {
+    f.t.value = ""; // vidé avant : la page se redessine dès que la demande est enregistrée
+    askSearch(f.dataset.src, raw);
+    return render();
+  }
   const parts = raw.split(/\n|,(?=\s*\S)/).map((s) => s.trim()).filter(Boolean);
   if (!parts.length) return;
   if (act === "additem") {
