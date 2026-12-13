@@ -1041,3 +1041,5 @@ html.styled .mo-day { font-family: var(--serif); }
 .ask-head small { color: var(--muted); }
 .ask-head .x { margin-left: auto; }
 .ec-add .link { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; padding: 0 4px; }
+/* Fiche film / vidéo : date de visionnage et durée côte à côte */
+.seen-fields { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; }

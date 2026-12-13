@@ -1519,15 +1519,15 @@ function unlogSeen(text) {
 }
 const epLog = (t, ep) => `${t.title} · ${epCode(ep)}`;
 /** Film, livre… terminé aujourd'hui dans une galerie : durée du film si on la connaît. */
-function logConsumed(l, text, item) {
-  if (VIDEO_LINK.test(String(text ?? "").trim())) return; // titre pas encore trouvé : la ligne viendra avec lui
+function logConsumed(l, text, item, d = today()) {
+  if (VIDEO_LINK.test(String(text ?? "").trim())) return; // titre pas encore trouvé : l'ordinateur ajoutera la ligne avec lui
   const label = itemLabel(text);
   const video = l.source === "video" || /vid[ée]o|replay|youtube|twitch/i.test(l.name);
-  if (video) return logSeen(label, item?.minutes || 0, SCREEN_TAG.key, today(), "video");
+  if (video) return logSeen(label, item?.minutes || 0, SCREEN_TAG.key, d, "video");
   const film = coll("screen").find((x) => x.kind === "movie" && fold(x.title) === fold(label));
   const book = l.source === "livre" || /livre|lecture|lu\b|bd|manga|roman/i.test(l.name);
   const isFilm = l.source === "film" || /film|cin/i.test(l.name);
-  logSeen(label, film?.runtime || (book ? 0 : isFilm ? 110 : 0), book ? "lecture" : SCREEN_TAG.key, today(), isFilm ? "movie" : undefined);
+  logSeen(label, item?.minutes || film?.runtime || (book ? 0 : isFilm ? 110 : 0), book ? "lecture" : SCREEN_TAG.key, d, isFilm ? "movie" : undefined);
 }
 /** Rattrapage : films vus et galeries terminées aujourd'hui (même cochés ailleurs ou avant la mise à jour). */
 function backfillSeen() {
@@ -1684,6 +1684,7 @@ function viewPlus() {
         `<ul class="rows">${hmTodos.map(todoRow).join("") || `<li class="empty">Rien à faire 🎉</li>`}</ul>${hmMore ? `<button class="link" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} ›</button>` : ""}${addForm("addtodo", "Ajouter une tâche…", "todo-home")}`,
         "c3 hm-todo",
       )}
+      ${consumedHtml()}
       <div class="hm-grid">
         ${tile('data-act="more" data-id="journal"', ICONS.journal, "Journal", 6, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page", true)}
         ${tile('data-act="more" data-id="journee"', svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), "Ma journée", 4, mins ? `${fmtMin(mins)} notées` : logsT ? `${logsT} activité${logsT > 1 ? "s" : ""}` : "noter mes activités")}
@@ -2231,21 +2232,29 @@ function consumedSheet() {
   const opts = [...new Set(coll("listItems").filter((i) => ids.has(i.listId) && !isFinished(find("lists", i.listId), i.status)).map((i) => i.text))].slice(0, 400);
   openSheet(
     "Aujourd’hui j’ai vu / lu…",
-    `${fld("Dans", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}
-     ${fld("Titre", `<input name="text" list="consumed-opts" required autocomplete="off" placeholder="Choisir dans la liste ou écrire" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>`)}`,
+    `${fld("Titre ou lien YouTube", `<input name="text" list="consumed-opts" required autocomplete="off" placeholder="Choisir, écrire, ou coller un lien YouTube" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>`)}
+     ${fld("Dans", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}
+     ${fld("Quand", radios("day", [[today(), "Aujourd’hui"], [addDays(today(), -1), "Hier"], [addDays(today(), -2), "Avant-hier"]], today()))}
+     ${fld("Durée (min, si tu la connais)", `<input name="min" type="number" inputmode="numeric" min="1" max="600" placeholder="les vidéos YouTube la trouvent toutes seules" />`)}
+     <p class="fine">Un lien YouTube va dans « Vidéos » : Bujo sur l’ordinateur retrouve son titre et sa durée, puis l’ajoute à la journée.</p>`,
     {
       submitLabel: "✓ Ajouter",
       submit: (f) => {
-        const l = find("lists", f.list);
         const text = f.text.trim();
+        const isLink = VIDEO_LINK.test(text);
+        // Un lien vidéo va toujours dans la liste des vidéos (si elle existe).
+        const l = (isLink && lists.find((x) => x.source === "video")) || find("lists", f.list);
         if (!l || !text) return false;
+        const d = f.day && f.day <= today() ? f.day : today();
+        const minutes = Number(f.min) || undefined;
         const it = coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(text));
-        const p = { status: finalOf(l), doneAt: today() };
+        const p = { status: finalOf(l), doneAt: d, ...(minutes ? { minutes } : {}) };
         if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === today() ? it.prevStatus : it.status ?? "" });
         else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
-        logConsumed(l, text, it);
+        logConsumed(l, text, { ...(it ?? {}), minutes: minutes ?? it?.minutes }, d);
         vibrate();
-        toast(`✓ « ${text} » : ${finalOf(l).toLowerCase()} aujourd’hui`);
+        const when = d === today() ? "aujourd’hui" : d === addDays(today(), -1) ? "hier" : "avant-hier";
+        toast(isLink ? `▶️ Vidéo ajoutée (${when}) : l’ordinateur trouvera son titre et sa durée` : `✓ « ${text} » : ${finalOf(l).toLowerCase()} ${when}`);
       },
     },
   );
@@ -2256,7 +2265,7 @@ function consumedHtml() {
   const done = coll("listItems").filter((i) => i.doneAt === t && lists.has(i.listId));
   return section(
     "Aujourd’hui j’ai vu / lu",
-    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, un livre…</button>`,
+    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, une vidéo, un livre…</button>`,
     "c6",
   );
 }
@@ -2653,6 +2662,7 @@ function galleryItemSheet(list, it) {
      ${fld("Titre", `<input name="text" value="${esc(it.text)}" required ${isNew ? "autofocus" : ""} />`)}
      ${fld("Détail (auteur·rice, artiste, année…)", `<input name="meta" value="${esc(it.meta ?? "")}" />`)}
      ${radios("status", st.map((s) => [s, esc(s)]), it.status || st[0])}
+     ${list.source === "film" || list.source === "video" ? `<div class="seen-fields">${fld(`${finalOf(list)} le`, `<input name="seenOn" type="date" max="${today()}" value="${esc(it.doneAt ?? today())}" />`)}${fld("Durée (min)", `<input name="min" type="number" inputmode="numeric" min="1" max="600" value="${it.minutes ?? ""}" placeholder="${list.source === "video" ? "trouvée toute seule" : "1 h 50 par défaut"}" />`)}</div><p class="fine">Date et durée comptent quand le statut est « ${esc(finalOf(list))} ».</p>` : ""}
      <div class="react">${[["fav", "★", "Favori"], ["like", "♥", "J’aime"], ["dislike", "👎", "Pas aimé"]].map(([k, ic, lb]) => `<label class="rx ${k}"><input type="checkbox" name="r-${k}" ${it.reaction === k || (k === "like" && it.reaction === "fav") ? "checked" : ""} data-react /><span class="rx-ic">${ic}</span><span class="rx-lb">${lb}</span></label>`).join("")}</div>
      ${fld("Note", radios("rating", [["0", "–"], ...[1, 2, 3, 4, 5].map((n) => [n, "★".repeat(n)])], it.rating ?? 0, "rating"))}
      ${fld("Commentaire", `<textarea name="note" rows="3">${esc(it.note ?? "")}</textarea>`)}
@@ -2664,7 +2674,10 @@ function galleryItemSheet(list, it) {
         if ((list.source === "film" || list.source === "serie") && (reaction || Number(f.rating)) && !isFinished(list, f.status)) f.status = finalOf(list);
         const wasDone = isFinished(list, it.status);
         const isDone = isFinished(list, f.status);
-        put("listItems", {
+        const seenOn = f.seenOn && f.seenOn <= today() ? f.seenOn : undefined;
+        const minutes = f.min !== undefined ? Number(f.min) || undefined : it.minutes;
+        const doneAt = isDone ? seenOn ?? (wasDone ? it.doneAt ?? today() : today()) : undefined;
+        const next = put("listItems", {
           ...it,
           text: f.text.trim(),
           meta: f.meta.trim() || undefined,
@@ -2672,8 +2685,14 @@ function galleryItemSheet(list, it) {
           rating: Number(f.rating) || undefined,
           reaction,
           note: f.note.trim() || undefined,
-          doneAt: isDone ? (wasDone ? it.doneAt ?? today() : today()) : undefined,
+          doneAt,
+          minutes,
         });
+        // Vu (ou vu un autre jour) : dans la journée de ce jour-là, avec sa durée.
+        if (isDone && (doneAt !== it.doneAt || minutes !== it.minutes)) {
+          if (it.doneAt && it.doneAt !== doneAt) for (const lg of coll("dayLogs").filter((x) => x.date === it.doneAt && x.text === itemLabel(it.text) && x.tag === SCREEN_TAG.key)) remove("dayLogs", lg.id);
+          logConsumed(list, next.text, next, doneAt);
+        }
       },
       del: isNew ? null : () => remove("listItems", it.id),
     },
