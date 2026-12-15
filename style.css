@@ -1043,3 +1043,11 @@ html.styled .mo-day { font-family: var(--serif); }
 .ec-add .link { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; padding: 0 4px; }
 /* Fiche film / vidéo : date de visionnage et durée côte à côte */
 .seen-fields { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; }
+
+/* Accueil : écrire sa page du jour directement */
+.hm-journal { cursor: default; }
+.hm-jhead { display: flex; align-items: baseline; justify-content: space-between; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
+.hm-jopen { font-size: 12.5px; font-weight: 700; color: var(--accent); }
+.hm-jtext { width: 100%; min-height: 84px; resize: vertical; border: 0; border-radius: 14px; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--ink); font: inherit; font-size: 15.5px; line-height: 1.45; outline: none; }
+.hm-jtext:focus { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.hm-jsaved { min-height: 14px; font-size: 11.5px; color: var(--muted); }

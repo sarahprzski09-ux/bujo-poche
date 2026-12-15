@@ -1656,7 +1656,6 @@ function viewPlus() {
   const filmsM = coll("listItems").filter((i) => i.doneAt?.startsWith(m)).length;
   const pagesM = coll("journal").filter((j) => j.date.startsWith(m) && (j.text?.trim() || j.boxes?.length)).length;
   const mine = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
-  const excerpt = (mine?.text ?? "").replace(/[#*_>`~\[\]]/g, "").replace(/\s+/g, " ").trim();
   const logsT = coll("dayLogs").filter((l) => l.date === t).length;
   const todosT = coll("todos").filter((x) => !x.done && (!x.day || x.day <= t)).length;
   const showsT = coll("screen").filter((x) => x.kind === "show" && x.next && (!x.next.aired_at || x.next.aired_at.slice(0, 10) <= t) && !["stopped", "watch_later", "completed"].includes(x.status)).length;
@@ -1674,11 +1673,11 @@ function viewPlus() {
     script: fmtDay(t),
     cls: "hm",
     body: `
-      <button class="hm-hero" data-act="journal-today">
-        <small>ta page du jour</small>
-        <span class="hm-ex">${excerpt ? esc(excerpt.length > 110 ? excerpt.slice(0, 110) + "…" : excerpt) : "Pas encore écrit aujourd’hui. Comment ça va ?"}</span>
-        <span class="hm-go">✎ ${excerpt ? "Continuer" : "Écrire"}</span>
-      </button>
+      <section class="hm-hero hm-journal">
+        <button class="hm-jhead" data-act="more" data-id="journal-page"><small>ta page du jour</small><span class="hm-jopen">ouvrir ma page ›</span></button>
+        <textarea class="hm-jtext" data-k="home-journal" rows="3" placeholder="Pas encore écrit aujourd’hui. Comment ça va ?">${esc(mine?.text ?? "")}</textarea>
+        <small class="hm-jsaved" id="hm-jsaved"></small>
+      </section>
       ${section(
         `À faire <button class="link hm-all" data-act="tab" data-id="jour">tout voir ›</button>`,
         `<ul class="rows">${hmTodos.map(todoRow).join("") || `<li class="empty">Rien à faire 🎉</li>`}</ul>${hmMore ? `<button class="link" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} ›</button>` : ""}${addForm("addtodo", "Ajouter une tâche…", "todo-home")}`,
@@ -2950,6 +2949,8 @@ $app.addEventListener("click", (e) => {
       return go({ tab: "ecrans", etab: id, show: null });
     case "more":
       if (id === "journal" || id === "journee") return go({ more: "journal", jtab: id });
+      // Accueil → la page du jour dans le Journal.
+      if (id === "journal-page") return go({ tab: "plus", more: "journal", jtab: "journal" });
       if (id === "projets" || id === "appart") return go({ more: "projets", ptab: id, project: null });
       if (id === "mois") return go({ more: "mois", rmonth: today().slice(0, 7), project: null });
       if (id === "annee") return go({ more: "annee", ryear: today().slice(0, 4), project: null });
@@ -3245,7 +3246,24 @@ $app.addEventListener("click", (e) => {
     }
   }
 });
+// Page du jour écrite sur l'accueil : enregistrée un instant après la dernière touche (la même page que dans le Journal).
+let homeJournalTimer = 0;
+function saveHomeJournal(text) {
+  const t = today();
+  const mine = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (mine) {
+    if (mine.text !== text) patch("journal", mine.id, { text });
+  } else if (text.trim()) put("journal", { id: uid(), date: t, text, createdAt: Date.now() });
+  const s = document.getElementById("hm-jsaved");
+  if (s) s.textContent = "✓ enregistré";
+}
 $app.addEventListener("input", (e) => {
+  if (e.target.dataset.k === "home-journal") {
+    clearTimeout(homeJournalTimer);
+    const text = e.target.value;
+    homeJournalTimer = setTimeout(() => saveHomeJournal(text), 700);
+    return;
+  }
   if (e.target.dataset.act === "esearch") {
     N.q = e.target.value;
     render();
