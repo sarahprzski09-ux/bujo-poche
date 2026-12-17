@@ -1060,3 +1060,6 @@ html.styled .mo-day { font-family: var(--serif); }
 .qr-paste { display: flex; gap: 8px; align-items: stretch; }
 .qr-paste input { flex: 1; min-width: 0; }
 .qr-paste input.ok { border-color: #2e8b57; }
+.qr-again { margin: 4px 0 10px; text-align: left; }
+.qr-again summary { cursor: pointer; font-size: 0.9em; opacity: 0.85; }
+.qr-again p { margin: 6px 0; }

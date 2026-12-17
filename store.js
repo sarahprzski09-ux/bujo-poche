@@ -324,9 +324,11 @@ export async function connect(cfgIn, token, password) {
 }
 /** Relie de nouveau (mot de passe du téléphone changé) avec le jeton déjà gardé. */
 export async function reconnect(password) {
+  // Mot de passe changé pendant que l'appli était ouverte : la clé d'accès est encore en mémoire.
+  if (S.token) return connect(S.cfg, S.token, password);
   const tmp = await deriveKey(password, S.cfg.salt, S.cfg.iter);
   const token = await openText(tmp, S.cfg.tokenEnc.iv, S.cfg.tokenEnc.data).catch(() => null);
-  if (!token) throw new Error("Le jeton ne s’ouvre plus avec ce mot de passe : reliez le téléphone avec le QR code.");
+  if (!token) throw new Error("Bujo ne retrouve pas sa clé d’accès avec ce mot de passe : collez le lien du QR code (Réglages → Téléphone sur l’ordinateur).");
   await connect(S.cfg, token, password);
 }
 /** Le mot de passe du téléphone est-il le bon ? (sans rien changer) */
@@ -337,8 +339,7 @@ export async function checkPassword(password) {
 }
 async function logoutKey(msg) {
   await dbSet("k", "key", null);
-  S.key = null;
-  S.token = null;
+  S.key = null; // la clé d'accès reste en mémoire : le nouveau mot de passe suffit pour reprendre
   S.relink = msg;
   onChange();
 }

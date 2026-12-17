@@ -14,3 +14,8 @@
   var m = document.querySelector('meta[name="theme-color"]');
   if (m) m.setAttribute("content", BG[st] || BG.nuit);
 })();
+
+// Bujo a son appli Android : Chrome ne propose plus d'installer la version web.
+window.addEventListener("beforeinstallprompt", function (e) {
+  e.preventDefault();
+});

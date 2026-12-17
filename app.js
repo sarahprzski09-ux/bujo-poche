@@ -421,7 +421,7 @@ function render() {
     renderScreen();
     // Texte des rappels (envoyé par l'ordinateur) gardé chiffré pour les notifications.
     if (S.data?.prefs?.reminders) void saveReminders(S.data.prefs.reminders).catch(() => {});
-    if (NATIVE && S.data) {
+    if (NATIVE && S.data && !AL.locked) {
       void nativeReminders();
       if (shared) setTimeout(sharedSheet, 0);
     }
@@ -445,7 +445,7 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 function renderScreen() {
   setMarkConfig(S.data?.prefs?.marks); // mes états du jour, réglés sur l'ordinateur
-  if (!(N.tab === "plus" && N.more === "journal" && N.jtab === "journal")) (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
+  if (!AL.locked && !(N.tab === "plus" && N.more === "journal" && N.jtab === "journal")) (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
   try {
     applyTheme();
   } catch (err) {
@@ -457,6 +457,7 @@ function renderScreen() {
     /* pastille non prise en charge : sans conséquence */
   }
   if (!S.cfg || !S.key || !S.data) return renderSetup();
+  if (AL.locked) return void ($app.innerHTML = appLockHtml());
   // Garde la saisie en cours (la page est redessinée après chaque synchronisation).
   const a = document.activeElement;
   const keep = a && $app.contains(a) && a.dataset.k ? { k: a.dataset.k, v: a.value, s: a.selectionStart, e: a.selectionEnd } : null;
@@ -1723,7 +1724,31 @@ function viewPlus() {
 // Le code reste sur ce téléphone (seulement son empreinte). 5 erreurs : il faut le mot de passe du téléphone.
 const PIN_KEY = "bujo-poche-pin";
 const PINF_KEY = "bujo-poche-pinfails";
-const PJ = { open: false, mode: null, buf: "", first: "", err: "", busy: false };
+const PJ = { open: false, mode: null, buf: "", first: "", err: "", busy: false, target: null };
+// Appli Android : Bujo s'ouvre avec le même code à 6 chiffres (ou l'empreinte), après 2 minutes en arrière-plan.
+const AL = { locked: NATIVE, hiddenAt: 0 };
+const APP_LOCK_AFTER = 120_000;
+/** Bon code (ou empreinte, ou mot de passe) : ouvre l'appli ou les jours d'avant. */
+function pinOk() {
+  lsSet(PINF_KEY, 0);
+  if (PJ.target === "app") AL.locked = false;
+  else PJ.open = true;
+  PJ.target = null;
+  PJ.mode = null;
+  PJ.err = "";
+  PJ.buf = "";
+}
+function appLockHtml() {
+  if (PJ.target !== "app") {
+    PJ.target = "app";
+    PJ.err = "";
+    PJ.buf = "";
+    PJ.mode = (lsGet(PINF_KEY) || 0) >= 5 ? "password" : lsGet(PIN_KEY) ? "ask" : "setup1";
+    if (PJ.mode === "ask") setTimeout(() => void pastFinger(), 250);
+  }
+  return `<div class="setup lock-pastel app-lock"><div class="lp-bg" aria-hidden="true"><span class="lp-blob b1"></span><span class="lp-blob b2"></span><span class="lp-blob b3"></span><span class="lp-blob b4"></span><span class="lp-star s1">✦</span><span class="lp-star s2">✦</span></div>
+    <div class="card lp-card"><div class="lp-head"><h1>Bujo</h1><span class="lp-script">dans ma poche</span></div>${pinPadHtml()}</div></div>`;
+}
 const b64 = (u8) => btoa(String.fromCharCode(...u8));
 async function pinDigest(pin, salt, iter) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
@@ -1748,11 +1773,9 @@ async function pastFinger() {
     const a = await bio.isAvailable();
     if (!a?.isAvailable) return;
     PJ.bio = true;
-    await bio.verifyIdentity({ reason: "Ouvrir les jours d’avant", title: "Bujo", subtitle: "Les jours d’avant", negativeButtonText: "Code à 6 chiffres" });
-    lsSet(PINF_KEY, 0);
-    PJ.open = true;
-    PJ.mode = null;
-    PJ.err = "";
+    const app = PJ.target === "app";
+    await bio.verifyIdentity({ reason: app ? "Ouvrir Bujo" : "Ouvrir les jours d’avant", title: "Bujo", subtitle: app ? "Déverrouiller" : "Les jours d’avant", negativeButtonText: "Code à 6 chiffres" });
+    pinOk();
   } catch {
     // annulé : le code à 6 chiffres reste là
   } finally {
@@ -1784,10 +1807,8 @@ async function pinDigit(d) {
     }
     const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
     lsSet(PIN_KEY, { salt, iter: 150000, hash: await pinDigest(pin, salt, 150000) });
-    lsSet(PINF_KEY, 0);
     PJ.first = "";
-    PJ.open = true;
-    PJ.mode = null;
+    pinOk();
     vibrate();
     return render();
   }
@@ -1796,10 +1817,7 @@ async function pinDigit(d) {
   const good = !!rec && (await pinDigest(pin, rec.salt, rec.iter)) === rec.hash;
   PJ.busy = false;
   if (good) {
-    lsSet(PINF_KEY, 0);
-    PJ.open = true;
-    PJ.mode = null;
-    PJ.err = "";
+    pinOk();
     return render();
   }
   const fails = (lsGet(PINF_KEY) || 0) + 1;
@@ -1815,16 +1833,29 @@ function pastLockHtml() {
   const head = `<div class="jd-bar"><h2>Les jours d’avant</h2></div>`;
   if (!PJ.mode)
     return `${head}<div class="pj-lock"><p>🔒 Les pages des jours d’avant sont protégées par ton code à 6 chiffres.</p><button class="primary" data-act="pastopen">Ouvrir les jours d’avant</button></div>`;
+  return head + pinPadHtml();
+}
+function pinPadHtml() {
+  const app = PJ.target === "app";
+  const cancel = app ? "" : `<button type="button" class="link" data-act="pastcancel">Annuler</button>`;
   if (PJ.mode === "password")
-    return `${head}<form class="pj-lock" data-act="pastpw"><p class="err">${esc(PJ.err || "Tapez le mot de passe du téléphone.")}</p><input name="pw" type="password" placeholder="Mot de passe du téléphone" autocomplete="current-password" /><button class="primary">Ouvrir</button><button type="button" class="link" data-act="pastcancel">Annuler</button></form>`;
-  const title = PJ.mode === "setup1" ? "Choisis un code à 6 chiffres (le même que sur l’ordinateur, si tu veux)." : PJ.mode === "setup2" ? "Tape-le une deuxième fois." : "Code à 6 chiffres";
+    return `<form class="pj-lock" data-act="pastpw"><p class="err">${esc(PJ.err || "Tapez le mot de passe du téléphone.")}</p><input name="pw" type="password" placeholder="Mot de passe du téléphone" autocomplete="current-password" /><button class="primary">Ouvrir</button>${cancel}</form>`;
+  const title = PJ.mode === "setup1" ? (app ? "Choisis un code à 6 chiffres pour ouvrir Bujo (il sert aussi pour les jours d’avant)." : "Choisis un code à 6 chiffres (le même que sur l’ordinateur, si tu veux).") : PJ.mode === "setup2" ? "Tape-le une deuxième fois." : "Code à 6 chiffres";
   const dots = Array.from({ length: 6 }, (_, i) => `<i class="${i < PJ.buf.length ? "f" : ""}"></i>`).join("");
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"].map((d) => (d ? `<button type="button" data-act="pinkey" data-id="${d}">${d === "back" ? "⌫" : d}</button>` : "<span></span>")).join("");
-  return `${head}<div class="pj-lock"><p>${title}</p><div class="pj-dots ${PJ.err ? "shake" : ""}">${dots}</div>${PJ.err ? `<p class="err">${esc(PJ.err)}</p>` : ""}<div class="pj-keys">${keys}</div>${NATIVE && PJ.mode === "ask" ? `<button type="button" class="btn wide" data-act="pastfinger">👆 Avec l’empreinte</button>` : ""}<button type="button" class="link" data-act="pastcancel">Annuler</button></div>`;
+  return `<div class="pj-lock"><p>${title}</p><div class="pj-dots ${PJ.err ? "shake" : ""}">${dots}</div>${PJ.err ? `<p class="err">${esc(PJ.err)}</p>` : ""}<div class="pj-keys">${keys}</div>${NATIVE && PJ.mode === "ask" ? `<button type="button" class="btn wide" data-act="pastfinger">👆 Avec l’empreinte</button>` : ""}${cancel}</div>`;
 }
 // L'appli passe en arrière-plan : les jours d'avant se referment.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden" && !PJ.bio) (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
+  if (PJ.bio) return; // fenêtre de l'empreinte
+  if (document.visibilityState === "hidden") {
+    AL.hiddenAt = Date.now();
+    if (PJ.target !== "app") (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
+  } else if (NATIVE && S.key && !AL.locked && AL.hiddenAt && Date.now() - AL.hiddenAt > APP_LOCK_AFTER) {
+    AL.locked = true;
+    PJ.target = null;
+    render();
+  }
 });
 
 // ---------- Journal & ma journée ----------
@@ -3572,10 +3603,7 @@ $app.addEventListener("submit", async (e) => {
       PJ.err = "Mot de passe incorrect.";
       return render();
     }
-    lsSet(PINF_KEY, 0);
-    PJ.open = true;
-    PJ.mode = null;
-    PJ.err = "";
+    pinOk();
     return render();
   }
   const raw = f.t?.value ?? "";
@@ -3621,7 +3649,14 @@ function renderSetup() {
         ${S.relink ? `<p class="note">${esc(S.relink)}</p>` : ""}
         ${
           fromQr || known
-            ? `<p>Entrez le <b>mot de passe du téléphone</b> choisi dans Bujo (Réglages → Téléphone).</p>`
+            ? `<p>Entrez le <b>mot de passe du téléphone</b> choisi dans Bujo (Réglages → Téléphone).</p>${
+                NATIVE && !fromQr
+                  ? `<details class="qr-again"><summary>Mot de passe refusé ? Coller le lien du QR code</summary>
+                       <p class="fine">Sur l’ordinateur : Réglages → Téléphone → Relier mon téléphone. Scannez le QR code avec l’appareil photo, appuyez sur <b>Copier</b>, puis collez ici.</p>
+                       <div class="qr-paste"><input name="link" placeholder="Coller le lien du QR code" autocapitalize="off" autocomplete="off" /><button type="button" class="btn" data-act="pastelink">Coller</button></div>
+                     </details>`
+                  : ""
+              }`
             : NATIVE
             ? `<p>Dans Bujo sur l’ordinateur : <b>Réglages → Téléphone → Relier mon téléphone</b>.</p>
                <ol class="fine qr-steps"><li>Scannez le QR code avec l’appareil photo (ou Google Lens).</li><li>Appuyez sur <b>Copier</b> le lien (ou appui long sur le lien), sans l’ouvrir.</li><li>Revenez ici et collez-le.</li></ol>
@@ -3665,13 +3700,15 @@ async function doConnect(f) {
   btn.textContent = "Ouverture…";
   try {
     const pw = f.pw.value;
-    if (S.cfg && !f.__qr) await reconnect(pw);
+    const linked = f.__qr ?? qrFromLink(f.link?.value);
+    if (S.cfg && !linked) await reconnect(pw);
     else {
-      const q = f.__qr ?? qrFromLink(f.link?.value) ?? { o: f.owner?.value.trim(), r: f.repo?.value.trim(), t: f.token?.value.trim() };
+      const q = linked ?? { o: f.owner?.value.trim(), r: f.repo?.value.trim(), t: f.token?.value.trim() };
       if (!q.o || !q.r || !q.t) throw new Error(f.link?.value.trim() ? "Ce lien n’est pas celui du QR code de Bujo : recopiez-le en entier." : NATIVE ? "Collez d’abord le lien du QR code affiché par Bujo (Réglages → Téléphone)." : "Scannez le QR code affiché par Bujo (Réglages → Téléphone).");
       await connect({ owner: q.o, repo: q.r }, q.t, pw);
     }
     history.replaceState(null, "", location.pathname); // la clé d'accès ne reste pas dans l'adresse
+    AL.locked = false; // le mot de passe complet vient d'être tapé
     render();
   } catch (ex) {
     err.textContent = ex instanceof TypeError ? "Pas de connexion Internet pour la première ouverture." : ex.message;
