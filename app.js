@@ -2,8 +2,12 @@
 // Aujourd'hui · Agenda · Listes · Journal & ma journée · Projets & appart, synchronisés (chiffrés) avec Bujo sur l'ordinateur.
 import { unb64url } from "./core.js";
 import { stickerSvg } from "./stickers.js";
+import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
+// Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const plug = (n) => window.Capacitor?.Plugins?.[n];
 import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, setMarkConfig, workOff } from "./agenda-style.js";
-import { S, bind, checkPassword, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, sync, uid } from "./store.js";
+import { S, bind, checkPassword, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, saveReminders, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
 const $sheet = document.getElementById("sheet");
@@ -415,6 +419,12 @@ let hsWhere = "";
 function render() {
   try {
     renderScreen();
+    // Texte des rappels (envoyé par l'ordinateur) gardé chiffré pour les notifications.
+    if (S.data?.prefs?.reminders) void saveReminders(S.data.prefs.reminders).catch(() => {});
+    if (NATIVE && S.data) {
+      void nativeReminders();
+      if (shared) setTimeout(sharedSheet, 0);
+    }
     if (S.data) setTimeout(backfillSeen, 0);
   } catch (err) {
     console.error(err);
@@ -766,11 +776,12 @@ function viewAgenda() {
   for (const e of evs) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]);
   const t = today();
   const cells = [];
+  const predicted = new Set(myCycle().predicted);
   for (let d = start; d <= end; d = addDays(d, 1)) {
     const list = (byDay.get(d) ?? []).filter(({ ev }) => ev.kind !== "travail");
     const mk = markOf(d)?.marks ?? [];
     cells.push(
-      `<button class="ag-day ${d.slice(0, 7) !== N.month ? "out" : ""} ${d === t ? "today" : ""} ${d === N.aday ? "sel" : ""} ${mk.includes("vacances") ? "vac" : ""}" data-act="aday" data-id="${d}" aria-label="${esc(fmtDay(d))}"><b>${Number(d.slice(8))}</b><span class="ag-dots">${list
+      `<button class="ag-day ${d.slice(0, 7) !== N.month ? "out" : ""} ${d === t ? "today" : ""} ${d === N.aday ? "sel" : ""} ${mk.includes("vacances") ? "vac" : ""} ${predicted.has(d) ? "cyc" : ""}" data-act="aday" data-id="${d}" aria-label="${esc(fmtDay(d))}"><b>${Number(d.slice(8))}</b><span class="ag-dots">${list
         .slice(0, 3)
         .map(({ ev }) => `<i style="background:${ev.color || pop(ev.pop)}"></i>`)
         .join("")}${mk.length && !mk.includes("vacances") ? `<i class="mk"></i>` : ""}</span></button>`,
@@ -1693,12 +1704,14 @@ function viewPlus() {
         ${tile('data-act="tab" data-id="jour"', ICONS.jour, "À faire", 4, todosT ? `${todosT} tâche${todosT > 1 ? "s" : ""}` : "rien à faire 🎉")}
         ${tile('data-act="more" data-id="projets"', ICONS.projets, "Projets", 6, projects ? `${projects} en cours` : "& moodboards")}
         ${tile('data-act="more" data-id="appart"', ICONS.appart, "Appart", 1, due ? `${due} entretien${due > 1 ? "s" : ""}` : "entretien & garanties")}
+        ${tile('data-act="cyclesheet"', svg('<path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><circle cx="19" cy="5" r="2"/>'), "Mon cycle", 2, cycleLine(), "full")}
         ${tile('data-act="more" data-id="mois"', ICONS.mois, "Mon mois", 3, `${filmsM} vu${filmsM > 1 ? "s" : ""} ou lu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}`, "full")}
         ${tile('data-act="more" data-id="annee"', ICONS.annee, "Mon année", 5, `${t.slice(0, 4)} · le bilan de l’année`, "full")}
       </div>
       <div class="pl-list">
         <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence et style</span><span class="chev">›</span></button>
         <button data-act="docksheet"><span>▭</span><span class="grow">Ma barre du bas</span><span class="chev">›</span></button>
+        <button data-act="pushsheet"><span>🔔</span><span class="grow">Rappels sur ce téléphone</span><span class="chev">›</span></button>
         <button data-act="more" data-id="sync"><span>↻</span><span class="grow">Synchroniser maintenant</span></button>
         <button class="danger" data-act="more" data-id="logout"><span>✕</span><span class="grow">Déconnecter ce téléphone</span></button>
       </div>
@@ -1724,6 +1737,28 @@ function pastStart(change = false) {
   PJ.mode = (lsGet(PINF_KEY) || 0) >= 5 ? "password" : change || !lsGet(PIN_KEY) ? "setup1" : "ask";
   if (change) PJ.open = false;
   render();
+  // Appli Android : l'empreinte d'abord (le code reste possible).
+  if (PJ.mode === "ask" && NATIVE) void pastFinger();
+}
+/** Ouvrir les jours d'avant avec l'empreinte (ou le visage) : appli Android seulement. */
+async function pastFinger() {
+  const bio = plug("NativeBiometric");
+  if (!bio) return;
+  try {
+    const a = await bio.isAvailable();
+    if (!a?.isAvailable) return;
+    PJ.bio = true;
+    await bio.verifyIdentity({ reason: "Ouvrir les jours d’avant", title: "Bujo", subtitle: "Les jours d’avant", negativeButtonText: "Code à 6 chiffres" });
+    lsSet(PINF_KEY, 0);
+    PJ.open = true;
+    PJ.mode = null;
+    PJ.err = "";
+  } catch {
+    // annulé : le code à 6 chiffres reste là
+  } finally {
+    PJ.bio = false;
+    render();
+  }
 }
 async function pinDigit(d) {
   if (PJ.busy) return;
@@ -1785,11 +1820,11 @@ function pastLockHtml() {
   const title = PJ.mode === "setup1" ? "Choisis un code à 6 chiffres (le même que sur l’ordinateur, si tu veux)." : PJ.mode === "setup2" ? "Tape-le une deuxième fois." : "Code à 6 chiffres";
   const dots = Array.from({ length: 6 }, (_, i) => `<i class="${i < PJ.buf.length ? "f" : ""}"></i>`).join("");
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"].map((d) => (d ? `<button type="button" data-act="pinkey" data-id="${d}">${d === "back" ? "⌫" : d}</button>` : "<span></span>")).join("");
-  return `${head}<div class="pj-lock"><p>${title}</p><div class="pj-dots ${PJ.err ? "shake" : ""}">${dots}</div>${PJ.err ? `<p class="err">${esc(PJ.err)}</p>` : ""}<div class="pj-keys">${keys}</div><button type="button" class="link" data-act="pastcancel">Annuler</button></div>`;
+  return `${head}<div class="pj-lock"><p>${title}</p><div class="pj-dots ${PJ.err ? "shake" : ""}">${dots}</div>${PJ.err ? `<p class="err">${esc(PJ.err)}</p>` : ""}<div class="pj-keys">${keys}</div>${NATIVE && PJ.mode === "ask" ? `<button type="button" class="btn wide" data-act="pastfinger">👆 Avec l’empreinte</button>` : ""}<button type="button" class="link" data-act="pastcancel">Annuler</button></div>`;
 }
 // L'appli passe en arrière-plan : les jours d'avant se referment.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
+  if (document.visibilityState === "hidden" && !PJ.bio) (PJ.open = false), (PJ.mode = null), (PJ.buf = "");
 });
 
 // ---------- Journal & ma journée ----------
@@ -2224,6 +2259,233 @@ function appartExtras() {
 }
 
 // ---------- Aujourd'hui j'ai vu / lu ----------
+// ---------- Appli Android (coque) : rappels programmés sur le téléphone, partage vers Bujo ----------
+// Dans l'appli Android, le téléphone programme lui-même ses rappels (sans service extérieur).
+const LN_KEY = "bujo-poche-ln";
+const numId = (s) => {
+  let h = 7;
+  for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return Math.abs(h) % 2000000000 || 1;
+};
+let lnBusy = false;
+async function nativeReminders(force = false) {
+  const LN = plug("LocalNotifications");
+  const list = (S.data?.prefs?.reminders ?? []).filter((r) => r.at > Date.now() + 30_000).slice(0, 120);
+  if (!LN || lnBusy) return;
+  const key = JSON.stringify(list.map((r) => [r.id, r.at, r.title, r.body]));
+  if (!force && lsGet(LN_KEY) === key) return;
+  lnBusy = true;
+  try {
+    const perm = await LN.checkPermissions();
+    if (perm.display !== "granted") {
+      if (!force && lsGet(LN_KEY + "-asked")) return;
+      lsSet(LN_KEY + "-asked", 1);
+      if ((await LN.requestPermissions()).display !== "granted") return;
+    }
+    const pending = await LN.getPending();
+    if (pending.notifications?.length) await LN.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+    if (list.length)
+      await LN.schedule({
+        notifications: list.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at), allowWhileIdle: true }, smallIcon: "ic_stat_bujo", iconColor: "#E2336B" })),
+      });
+    lsSet(LN_KEY, key);
+  } catch (e) {
+    console.error(e);
+  } finally {
+    lnBusy = false;
+  }
+}
+
+// Partager vers Bujo (YouTube, Twitch, liens, textes) depuis n'importe quelle appli.
+let shared = null;
+const LINK = /https?:\/\/\S+/i;
+function sharedSheet() {
+  if (!shared || !S.data) return;
+  const s = shared;
+  shared = null;
+  const text = (s.texts ?? []).join(" ").trim();
+  const url = (text.match(LINK) ?? [""])[0].replace(/[).,]+$/, "");
+  const video = url && VIDEO_LINK.test(url);
+  const vList = coll("lists").find((l) => l.kind === "gallery" && l.source === "video");
+  if (!text) return toast("Seuls les liens et les textes peuvent être partagés vers Bujo pour l’instant.");
+  if (video && vList) {
+    const t = today();
+    openSheet(
+      "▶️ Vidéo partagée",
+      `<p class="muted small">${esc(s.title || url)}</p>
+       ${fld("Je l’ai", radios("what", [["seen", "✓ Vue"], ["later", "⏳ À regarder plus tard"]], "seen"))}
+       ${fld("Vue", radios("day", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"]], t))}
+       ${fld("Durée (min, si tu la connais)", `<input name="min" type="number" inputmode="numeric" min="1" max="600" placeholder="trouvée par l’ordinateur" />`)}
+       <p class="fine">Elle va dans « ${esc(vList.name)} ». Bujo sur l’ordinateur retrouve son titre et sa durée ; vue, elle compte dans le temps de la journée.</p>`,
+      {
+        submitLabel: "Ajouter",
+        submit: (f) => {
+          const seen = f.what !== "later";
+          const d = f.day && f.day <= t ? f.day : t;
+          const minutes = Number(f.min) || undefined;
+          const same = coll("listItems").find((i) => i.listId === vList.id && (i.text === url || i.link === url));
+          const p = seen ? { status: finalOf(vList), doneAt: d, ...(minutes ? { minutes } : {}) } : { status: statusesOf(vList)[0] };
+          if (same) patch("listItems", same.id, p);
+          else put("listItems", { id: uid(), listId: vList.id, text: url, order: Date.now(), ...p, ...(seen ? { prevStatus: "+" } : {}) });
+          vibrate();
+          toast(seen ? "▶️ Vidéo vue ajoutée : l’ordinateur trouvera son titre et sa durée" : "⏳ Vidéo à regarder ajoutée");
+        },
+      },
+    );
+    return;
+  }
+  // Autre lien ou texte : dans une liste au choix.
+  const lists = [...coll("lists")].filter((l) => !isGiftList(l)).sort(byOrder);
+  if (!lists.length) return toast("Aucune liste pour l’instant.");
+  openSheet(
+    "📥 Partagé vers Bujo",
+    `${fld("Texte", `<textarea name="text" rows="3">${esc(s.title && url ? `${s.title} ${url}` : text)}</textarea>`)}
+     ${fld("Dans", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}`,
+    {
+      submitLabel: "Ajouter",
+      submit: (f) => {
+        const l = find("lists", f.list);
+        const t2 = (f.text || "").trim();
+        if (!l || !t2) return false;
+        put("listItems", l.kind === "gallery" ? { id: uid(), listId: l.id, text: t2, status: statusesOf(l)[0], ...(url ? { link: url } : {}), order: Date.now() } : { id: uid(), listId: l.id, text: t2, done: false, order: Date.now() });
+        vibrate();
+        toast(`✓ Ajouté à ${l.name}`);
+      },
+    },
+  );
+}
+if (NATIVE) {
+  try {
+    plug("CapacitorShareTarget")?.addListener("shareReceived", (ev) => {
+      shared = ev;
+      sharedSheet();
+    });
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+// ---------- Mon cycle (même calcul que sur l'ordinateur ; durées réglées sur l'ordinateur) ----------
+const myCycle = () => computeCycle(coll("dayMarks"), S.data?.prefs?.cycle, today());
+const fmtLong = (d) => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+function cycleLine() {
+  const c = myCycle();
+  if (c.now) return `règles en cours · jour ${c.day}`;
+  if (!c.next) return "noter mes règles";
+  if (c.late) return `en retard de ${c.late} jour${c.late > 1 ? "s" : ""}`;
+  const n = Math.round((new Date(c.next + "T12:00:00") - new Date(today() + "T12:00:00")) / 864e5);
+  return `règles dans ${n} jour${n > 1 ? "s" : ""} · jour ${c.day} du cycle`;
+}
+function cycleSheet() {
+  const c = myCycle();
+  const status = c.now
+    ? `🩸 Règles en cours · jour ${c.day}`
+    : c.next
+      ? c.late
+        ? `En retard de ${c.late} jour${c.late > 1 ? "s" : ""} sur la date prévue`
+        : c.margin
+          ? `Prochaines règles entre le ${fmtLong(addDays(c.next, -c.margin))} et le ${fmtLong(addDays(c.next, c.margin))}`
+          : `Prochaines règles vers le ${fmtLong(c.next)}`
+      : "Note le premier jour de tes dernières règles pour commencer.";
+  const recent = [...c.periods].reverse().slice(0, 4);
+  openSheet(
+    "🌙 Mon cycle",
+    `<p class="cyc-status"><b>${esc(status)}</b>${c.day && !c.now ? `<br><span class="muted">jour ${c.day} du cycle</span>` : ""}</p>
+     <p class="fine">Cycle de ${c.cycleLen} jours, règles de ${c.periodLen} jours ${c.learned ? `(calculé avec ${c.learned} cycle${c.learned > 1 ? "s" : ""} noté${c.learned > 1 ? "s" : ""})` : "(réglage de l’ordinateur)"}.</p>
+     ${fld("Mes règles ont commencé le", `<input type="date" name="start" value="${today()}" max="${today()}" required />`)}
+     ${fld("Pendant (jours)", `<input type="number" name="len" min="1" max="10" inputmode="numeric" value="${c.periodLen}" />`)}
+     ${recent.length ? `<p class="fine">Dernières fois : ${recent.map((p) => `${new Date(p.start + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} (${p.len} j)`).join(" · ")}</p>` : ""}`,
+    {
+      submitLabel: "🩸 Noter",
+      submit: (f) => {
+        const start = f.start && f.start <= today() ? f.start : today();
+        const len = Math.max(1, Math.min(10, Number(f.len) || c.periodLen || CYCLE_DEFAULT.period));
+        for (let i = 0; i < len; i++) {
+          const d = addDays(start, i);
+          const cur = coll("dayMarks").find((m) => m.date === d);
+          if (cur) {
+            if (!cur.marks?.includes(REGLES)) patch("dayMarks", cur.id, { marks: [...(cur.marks ?? []), REGLES] });
+          } else put("dayMarks", { id: `dm-${d}`, date: d, marks: [REGLES] });
+        }
+        vibrate();
+        toast("🩸 Noté : la prévision se met à jour");
+      },
+    },
+  );
+}
+
+// ---------- Rappels sur ce téléphone (notifications, via le service Cloudflare réglé sur l'ordinateur) ----------
+const urlB64ToBytes = (s) => {
+  const raw = atob((s + "=".repeat((4 - (s.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+async function pushState() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return { can: false };
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  return { can: true, reg, sub, perm: Notification.permission };
+}
+async function pushCall(path, body) {
+  const p = S.data?.prefs?.push;
+  const r = await fetch(p.url.replace(/\/+$/, "") + path, { method: "POST", headers: { authorization: `Bearer ${p.secret}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `erreur ${r.status}`);
+  return r.json();
+}
+async function pushSheet() {
+  if (NATIVE) {
+    const n = (S.data?.prefs?.reminders ?? []).filter((r) => r.at > Date.now()).length;
+    const perm = await plug("LocalNotifications")?.checkPermissions().catch(() => null);
+    const ok = perm?.display === "granted";
+    return openSheet(
+      "Rappels sur ce téléphone",
+      ok
+        ? `<p>✓ Les rappels sont programmés sur ce téléphone : ${n} dans les 14 prochains jours. Pas besoin d’Internet ni de Cloudflare.</p><button type="button" class="btn wide" data-act2="lnnow">↻ Reprogrammer maintenant</button>`
+        : `<p>Autorise les notifications pour recevoir les rappels (${n} prévus dans les 14 prochains jours).</p><button type="button" class="btn wide primary" data-act2="lnnow">🔔 Autoriser</button>`,
+    );
+  }
+  const p = S.data?.prefs?.push;
+  const st = await pushState().catch(() => ({ can: false }));
+  const n = (S.data?.prefs?.reminders ?? []).filter((r) => r.at > Date.now()).length;
+  const body = !p
+    ? `<p>À régler d’abord sur l’ordinateur : <b>Réglages → Rappels & cycle → Rappels sur le téléphone</b>. Ensuite, synchronise et reviens ici.</p>`
+    : !st.can
+      ? `<p>Ce navigateur ne permet pas les notifications. Ouvre Bujo depuis l’icône installée sur l’écran d’accueil (avec Chrome).</p>`
+      : st.sub
+        ? `<p>✓ Les rappels arrivent sur ce téléphone. ${n} rappel${n > 1 ? "s" : ""} prévu${n > 1 ? "s" : ""} dans les 14 prochains jours.</p>
+           <p class="fine">Le service ne connaît que les heures ; le texte est déchiffré ici, sur le téléphone.</p>
+           <button type="button" class="btn wide" data-act2="pushtest">🔔 Essai</button>
+           <button type="button" class="btn wide danger-soft" data-act2="pushoff">Ne plus recevoir les rappels ici</button>`
+        : st.perm === "denied"
+          ? `<p>Les notifications sont bloquées pour Bujo. Ouvre les réglages Android → Applis → Chrome (ou Bujo) → Notifications, autorise-les, puis reviens ici.</p>`
+          : `<p>Reçois ici les rappels de Bujo : rendez-vous, papiers, anniversaires, prélèvements, cycle. ${n} rappel${n > 1 ? "s" : ""} prévu${n > 1 ? "s" : ""} dans les 14 prochains jours.</p>
+             <button type="button" class="btn wide primary" data-act2="pushon">🔔 Activer</button>`;
+  openSheet("Rappels sur ce téléphone", body);
+}
+async function pushOn() {
+  const p = S.data?.prefs?.push;
+  if (!p) return;
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") return toast("Notifications refusées : rien n’a changé.");
+  const { reg } = await pushState();
+  try {
+    const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToBytes(p.vapidPublic) }));
+    await pushCall("/subscribe", { sub: sub.toJSON() });
+    toast("🔔 Rappels activés sur ce téléphone");
+  } catch (e) {
+    toast(`⚠️ ${String(e?.message || e)}`);
+  }
+  pushSheet();
+}
+async function pushOff() {
+  const { sub } = await pushState();
+  if (sub) {
+    await pushCall("/unsubscribe", { endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  toast("Rappels coupés sur ce téléphone");
+  pushSheet();
+}
+
 function consumedSheet() {
   const lists = coll("lists").filter((l) => l.kind === "gallery");
   if (!lists.length) return toast("Aucune galerie (Films, Livres…) pour l’instant.");
@@ -2781,7 +3043,11 @@ $sheet.addEventListener("click", (e) => {
   if (el.dataset.act2 === "sync") {
     closeSheet();
     sync();
-  } else if (el.dataset.act2 === "logout" && confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.")) forgetAll();
+  } else if (el.dataset.act2 === "lnnow") void nativeReminders(true).then(() => (toast("🔔 Rappels programmés"), pushSheet()));
+  else if (el.dataset.act2 === "pushon") void pushOn();
+  else if (el.dataset.act2 === "pushoff") void pushOff();
+  else if (el.dataset.act2 === "pushtest") void pushCall("/test", {}).then((r) => toast(r.sent ? "🔔 Essai envoyé : la notification arrive" : "Aucun téléphone réveillé")).catch((e) => toast(`⚠️ ${String(e?.message || e)}`));
+  else if (el.dataset.act2 === "logout" && confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.")) forgetAll();
 });
 
 // ---------- Glisser une tâche dans le fil de la journée ----------
@@ -2902,6 +3168,10 @@ $app.addEventListener("click", (e) => {
       return warrantySheet(find("warranties", id));
     case "newwarranty":
       return warrantySheet();
+    case "cyclesheet":
+      return cycleSheet();
+    case "pushsheet":
+      return void pushSheet();
     case "consumed":
       return consumedSheet();
     case "unconsume": {
@@ -2915,6 +3185,8 @@ $app.addEventListener("click", (e) => {
     }
     case "pastopen":
       return pastStart();
+    case "pastfinger":
+      return void pastFinger();
     case "pastchange":
       return pastStart(true);
     case "pastcancel":

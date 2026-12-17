@@ -234,6 +234,17 @@ export function remove(k, ids) {
   changed();
 }
 
+// ---------- Rappels (texte des prochains jours, chiffré, lu par le service de notifications du téléphone) ----------
+let remKey = "";
+/** Garde, chiffré avec la clé du téléphone, le texte des rappels envoyé par l'ordinateur. */
+export async function saveReminders(list) {
+  if (!S.key) return;
+  const k = JSON.stringify(list ?? []);
+  if (k === remKey) return;
+  remKey = k;
+  await dbSet("k", "rem", await sealText(S.key, k));
+}
+
 // ---------- Images (paquets chiffrés, gardés sur le téléphone) ----------
 const imgs = new Map(); // id → image (adresse « blob: » légère, pas l'image entière dans la page)
 const loading = new Set();
