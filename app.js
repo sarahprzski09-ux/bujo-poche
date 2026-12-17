@@ -8,11 +8,47 @@ const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
 const CAN_SCAN = NATIVE && !!window.Capacitor?.isPluginAvailable?.("CapacitorBarcodeScanner");
+// Coller sans passer par le clavier (le presse-papiers du clavier n'arrive pas toujours dans l'appli).
+const CAN_CLIP = NATIVE && !!window.Capacitor?.isPluginAvailable?.("Clipboard");
+const PASTE_BTN = (sel) => (NATIVE || navigator.clipboard?.readText ? `<button type="button" class="paste-btn" data-paste="${esc(sel)}" aria-label="Coller">📋 Coller</button>` : "");
+async function readClipboard() {
+  if (CAN_CLIP) return String((await plug("Clipboard").read())?.value ?? "");
+  return navigator.clipboard.readText();
+}
+/** Bouton « Coller » : le texte copié arrive à l'endroit du curseur, sans faire perdre la place. */
+async function pasteFrom(btn) {
+  const box = btn.closest("section, .sheet, form, .jw") ?? document;
+  const ta = box.querySelector(btn.dataset.paste);
+  if (!ta) return;
+  const start = ta.selectionStart ?? ta.value.length;
+  const end = ta.selectionEnd ?? start;
+  let text = "";
+  try {
+    text = await readClipboard();
+  } catch {
+    return toast(NATIVE && !CAN_CLIP ? "Installe la dernière appli Bujo pour coller avec ce bouton." : "Bujo ne peut pas lire le presse-papiers : appui long dans le texte, puis « Coller ».");
+  }
+  if (!text) return toast("Rien à coller : copie d’abord un texte.");
+  const t = ta.isConnected ? ta : box.querySelector(btn.dataset.paste) ?? document.querySelector(btn.dataset.paste);
+  if (!t) return;
+  t.setRangeText(text, Math.min(start, t.value.length), Math.min(end, t.value.length), "end");
+  t.dispatchEvent(new Event("input", { bubbles: true }));
+  t.focus();
+  vibrate();
+}
 import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, setMarkConfig, workOff } from "./agenda-style.js";
 import { S, bind, checkPassword, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, saveReminders, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
 const $sheet = document.getElementById("sheet");
+// Le bouton garde le curseur dans le texte (pas de perte de place ni de redessin entre-temps).
+for (const root of [$app, $sheet])
+  root.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest?.("[data-paste]");
+    if (!b) return;
+    e.preventDefault();
+    void pasteFrom(b);
+  });
 
 // ---------- Petits outils ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -1708,7 +1744,7 @@ function viewPlus() {
       <section class="hm-hero hm-journal">
         <button class="hm-jhead" data-act="more" data-id="journal-page"><small>ta page du jour</small><span class="hm-jopen">ouvrir ma page ›</span></button>
         <textarea class="hm-jtext" data-k="home-journal" rows="3" placeholder="Pas encore écrit aujourd’hui. Comment ça va ?">${esc(mine?.text ?? "")}</textarea>
-        <small class="hm-jsaved" id="hm-jsaved"></small>
+        <div class="hm-jfoot">${PASTE_BTN('textarea[data-k="home-journal"]')}<small class="hm-jsaved" id="hm-jsaved"></small></div>
       </section>
       ${section(
         `À faire <button class="link hm-all" data-act="tab" data-id="jour">tout voir ›</button>`,
@@ -2945,7 +2981,7 @@ function entrySheet(j) {
        </div>
        <div class="jw-tools">${[["**", "<b>B</b>", "Gras"], ["*", "<i>I</i>", "Italique"], ["==", '<span class="jw-hl">surligner</span>', "Surligner"], ["# ", "Titre", "Titre"], ["- ", "• liste", "Liste"]]
          .map(([k, lb, t]) => `<button type="button" data-jw="${esc(k)}" aria-label="${t}">${lb}</button>`)
-         .join("")}</div>
+         .join("")}${PASTE_BTN('textarea[name="text"]')}</div>
        ${(j.boxes ?? []).map((b, i) => fld(`Zone de texte ${i + 1}`, `<textarea name="box-${esc(b.id)}" rows="3" class="paper">${esc(b.text)}</textarea>`)).join("")}
        <details class="jw-more"><summary>Papier et encre</summary>
          ${fld("Papier", radios("paper", [["lignes", "Lignes"], ["carreaux", "Carreaux"], ["points", "Pointillés"], ["uni", "Uni"], ["kraft", "Kraft"], ["rose", "Rose"]], j.paper ?? "lignes"))}

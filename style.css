@@ -1066,3 +1066,6 @@ html.styled .mo-day { font-family: var(--serif); }
 .qr-scan { margin: 4px 0 8px; }
 /* Appli Android verrouillée : au-dessus de tout (une fenêtre ouverte reste dessous, avec ce qui était écrit). */
 .app-lock { position: fixed; inset: 0; z-index: 40; overflow-y: auto; }
+.hm-jfoot { display: flex; align-items: center; gap: 10px; }
+.paste-btn { border: 0; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); }
+.jw-tools .paste-btn { margin-left: auto; }
