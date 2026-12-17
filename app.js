@@ -3185,6 +3185,8 @@ $app.addEventListener("click", (e) => {
     }
     case "pastopen":
       return pastStart();
+    case "pastelink":
+      return void pasteLink();
     case "pastfinger":
       return void pastFinger();
     case "pastchange":
@@ -3620,6 +3622,15 @@ function renderSetup() {
         ${
           fromQr || known
             ? `<p>Entrez le <b>mot de passe du téléphone</b> choisi dans Bujo (Réglages → Téléphone).</p>`
+            : NATIVE
+            ? `<p>Dans Bujo sur l’ordinateur : <b>Réglages → Téléphone → Relier mon téléphone</b>.</p>
+               <ol class="fine qr-steps"><li>Scannez le QR code avec l’appareil photo (ou Google Lens).</li><li>Appuyez sur <b>Copier</b> le lien (ou appui long sur le lien), sans l’ouvrir.</li><li>Revenez ici et collez-le.</li></ol>
+               <div class="qr-paste"><input name="link" placeholder="Coller le lien du QR code" autocapitalize="off" autocomplete="off" /><button type="button" class="btn" data-act="pastelink">Coller</button></div>
+               <details><summary>Ou relier à la main</summary>
+                 <input name="owner" placeholder="Compte GitHub" autocapitalize="off" />
+                 <input name="repo" placeholder="Dépôt des données (ex. bujo-donnees)" autocapitalize="off" />
+                 <input name="token" placeholder="Clé d’accès GitHub" autocapitalize="off" />
+               </details>`
             : `<p>Dans Bujo sur l’ordinateur : <b>Réglages → Téléphone → Relier mon téléphone</b>, puis scannez le QR code avec l’appareil photo.</p>
                <details><summary>Ou relier à la main</summary>
                  <input name="owner" placeholder="Compte GitHub" autocapitalize="off" />
@@ -3635,6 +3646,17 @@ function renderSetup() {
     </div>`;
   $app.querySelector("form").__qr = fromQr;
 }
+/** Le lien du QR code collé (appli Android : on ne peut pas l'ouvrir dans l'appli) → compte, dépôt, clé. */
+function qrFromLink(v) {
+  const m = String(v || "").match(/[#&]c=([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  try {
+    const q = JSON.parse(unb64url(m[1]));
+    return q?.o && q?.r && q?.t ? q : null;
+  } catch {
+    return null;
+  }
+}
 async function doConnect(f) {
   const err = f.querySelector(".err");
   const btn = f.querySelector("button.primary");
@@ -3645,8 +3667,8 @@ async function doConnect(f) {
     const pw = f.pw.value;
     if (S.cfg && !f.__qr) await reconnect(pw);
     else {
-      const q = f.__qr ?? { o: f.owner?.value.trim(), r: f.repo?.value.trim(), t: f.token?.value.trim() };
-      if (!q.o || !q.r || !q.t) throw new Error("Scannez le QR code affiché par Bujo (Réglages → Téléphone).");
+      const q = f.__qr ?? qrFromLink(f.link?.value) ?? { o: f.owner?.value.trim(), r: f.repo?.value.trim(), t: f.token?.value.trim() };
+      if (!q.o || !q.r || !q.t) throw new Error(f.link?.value.trim() ? "Ce lien n’est pas celui du QR code de Bujo : recopiez-le en entier." : NATIVE ? "Collez d’abord le lien du QR code affiché par Bujo (Réglages → Téléphone)." : "Scannez le QR code affiché par Bujo (Réglages → Téléphone).");
       await connect({ owner: q.o, repo: q.r }, q.t, pw);
     }
     history.replaceState(null, "", location.pathname); // la clé d'accès ne reste pas dans l'adresse
@@ -3657,6 +3679,20 @@ async function doConnect(f) {
     btn.disabled = false;
     btn.textContent = "Ouvrir mon Bujo";
   }
+}
+
+async function pasteLink() {
+  const input = $app.querySelector('input[name="link"]');
+  if (!input) return;
+  try {
+    const t = await navigator.clipboard.readText();
+    if (t) input.value = t.trim();
+  } catch {
+    // presse-papiers non lisible : appui long dans le champ → Coller
+  }
+  if (!input.value) return void (input.focus(), toast("Appui long dans le champ, puis « Coller »."));
+  input.classList.toggle("ok", !!qrFromLink(input.value));
+  $app.querySelector('input[name="pw"]')?.focus();
 }
 
 // ---------- Raccourcis de l'icône (appui long sur Android) et pastille ----------
