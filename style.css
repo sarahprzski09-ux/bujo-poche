@@ -1064,3 +1064,5 @@ html.styled .mo-day { font-family: var(--serif); }
 .qr-again summary { cursor: pointer; font-size: 0.9em; opacity: 0.85; }
 .qr-again p { margin: 6px 0; }
 .qr-scan { margin: 4px 0 8px; }
+/* Appli Android verrouillée : au-dessus de tout (une fenêtre ouverte reste dessous, avec ce qui était écrit). */
+.app-lock { position: fixed; inset: 0; z-index: 40; overflow-y: auto; }

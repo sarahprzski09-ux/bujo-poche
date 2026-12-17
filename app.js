@@ -418,7 +418,25 @@ const HSCROLL = ".seg-s, .filters, .lst-posters, .pj-chips, .sh-acts";
 let hsMemo = {};
 let hsWhere = "";
 /** Affiche l'écran ; si quoi que ce soit plante, un message lisible plutôt qu'une page vide. */
+// Pendant qu'on écrit dans une zone de texte (journal…), l'écran n'est pas redessiné par la synchronisation :
+// sinon la bulle « Coller » ou la sélection disparaissent (retour d'une autre appli, synchro toutes les 30 s).
+let renderLater = false;
+const typingHere = () => {
+  const a = document.activeElement;
+  return !!a && a.tagName === "TEXTAREA" && $app.contains(a);
+};
+$app.addEventListener("focusout", () =>
+  setTimeout(() => {
+    if (renderLater && !typingHere()) (renderLater = false), render();
+  }, 0),
+);
+/** Redessin demandé par la synchronisation ou un enregistrement : attend la fin de la saisie. */
+function renderSoft() {
+  if (typingHere() && !AL.locked) return void (renderLater = true);
+  render();
+}
 function render() {
+  renderLater = false;
   try {
     renderScreen();
     // Texte des rappels (envoyé par l'ordinateur) gardé chiffré pour les notifications.
@@ -3784,7 +3802,7 @@ function updateBadge() {
 // ---------- Démarrage ----------
 async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-  bind(render, refreshStatus);
+  bind(renderSoft, refreshStatus);
   await restore();
   render();
   history.replaceState({ bujo: navSnap(), idx: 0 }, "");
