@@ -1063,3 +1063,4 @@ html.styled .mo-day { font-family: var(--serif); }
 .qr-again { margin: 4px 0 10px; text-align: left; }
 .qr-again summary { cursor: pointer; font-size: 0.9em; opacity: 0.85; }
 .qr-again p { margin: 6px 0; }
+.qr-scan { margin: 4px 0 8px; }

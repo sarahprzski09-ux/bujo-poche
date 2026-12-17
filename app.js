@@ -6,6 +6,8 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const plug = (n) => window.Capacitor?.Plugins?.[n];
+// Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
+const CAN_SCAN = NATIVE && !!window.Capacitor?.isPluginAvailable?.("CapacitorBarcodeScanner");
 import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, setMarkConfig, workOff } from "./agenda-style.js";
 import { S, bind, checkPassword, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, saveReminders, sync, uid } from "./store.js";
 
@@ -3216,6 +3218,8 @@ $app.addEventListener("click", (e) => {
     }
     case "pastopen":
       return pastStart();
+    case "scanqr":
+      return void scanQr();
     case "pastelink":
       return void pasteLink();
     case "pastfinger":
@@ -3651,16 +3655,16 @@ function renderSetup() {
           fromQr || known
             ? `<p>Entrez le <b>mot de passe du téléphone</b> choisi dans Bujo (Réglages → Téléphone).</p>${
                 NATIVE && !fromQr
-                  ? `<details class="qr-again"><summary>Mot de passe refusé ? Coller le lien du QR code</summary>
-                       <p class="fine">Sur l’ordinateur : Réglages → Téléphone → Relier mon téléphone. Scannez le QR code avec l’appareil photo, appuyez sur <b>Copier</b>, puis collez ici.</p>
-                       <div class="qr-paste"><input name="link" placeholder="Coller le lien du QR code" autocapitalize="off" autocomplete="off" /><button type="button" class="btn" data-act="pastelink">Coller</button></div>
+                  ? `<details class="qr-again"><summary>Mot de passe refusé ? ${CAN_SCAN ? "Scanner le QR code" : "Coller le lien du QR code"}</summary>
+                       <p class="fine">Sur l’ordinateur : Réglages → Téléphone → Relier mon téléphone.${CAN_SCAN ? "" : " Scannez le QR code avec l’appareil photo, appuyez sur <b>Copier</b>, puis collez ici."}</p>
+                       ${CAN_SCAN ? `<button type="button" class="btn wide qr-scan" data-act="scanqr">📷 Scanner le QR code</button>` : ""}<div class="qr-paste"><input name="link" placeholder="${CAN_SCAN ? "Ou coller le lien du QR code" : "Coller le lien du QR code"}" autocapitalize="off" autocomplete="off" /><button type="button" class="btn" data-act="pastelink">Coller</button></div>
                      </details>`
                   : ""
               }`
             : NATIVE
             ? `<p>Dans Bujo sur l’ordinateur : <b>Réglages → Téléphone → Relier mon téléphone</b>.</p>
-               <ol class="fine qr-steps"><li>Scannez le QR code avec l’appareil photo (ou Google Lens).</li><li>Appuyez sur <b>Copier</b> le lien (ou appui long sur le lien), sans l’ouvrir.</li><li>Revenez ici et collez-le.</li></ol>
-               <div class="qr-paste"><input name="link" placeholder="Coller le lien du QR code" autocapitalize="off" autocomplete="off" /><button type="button" class="btn" data-act="pastelink">Coller</button></div>
+               ${CAN_SCAN ? "" : `<ol class="fine qr-steps"><li>Scannez le QR code avec l’appareil photo (ou Google Lens).</li><li>Appuyez sur <b>Copier</b> le lien (ou appui long sur le lien), sans l’ouvrir.</li><li>Revenez ici et collez-le.</li></ol>`}
+               ${CAN_SCAN ? `<button type="button" class="btn wide qr-scan" data-act="scanqr">📷 Scanner le QR code</button>` : ""}<div class="qr-paste"><input name="link" placeholder="${CAN_SCAN ? "Ou coller le lien du QR code" : "Coller le lien du QR code"}" autocapitalize="off" autocomplete="off" /><button type="button" class="btn" data-act="pastelink">Coller</button></div>
                <details><summary>Ou relier à la main</summary>
                  <input name="owner" placeholder="Compte GitHub" autocapitalize="off" />
                  <input name="repo" placeholder="Dépôt des données (ex. bujo-donnees)" autocapitalize="off" />
@@ -3718,6 +3722,25 @@ async function doConnect(f) {
   }
 }
 
+/** Scanne le QR code de l'ordinateur avec l'appareil photo, dans l'appli. */
+async function scanQr() {
+  const input = $app.querySelector('input[name="link"]');
+  if (!input) return;
+  try {
+    const r = await plug("CapacitorBarcodeScanner").scanBarcode({ hint: 0, scanInstructions: "Visez le QR code affiché par Bujo sur l’ordinateur", scanButton: false, scanText: " ", cameraDirection: 1, scanOrientation: 3 });
+    const text = String(r?.ScanResult || "").trim();
+    if (!text) return;
+    input.value = text;
+    const ok = !!qrFromLink(text);
+    input.classList.toggle("ok", ok);
+    if (!ok) return void toast("Ce QR code n’est pas celui de Bujo (Réglages → Téléphone sur l’ordinateur).");
+    vibrate();
+    toast("✓ QR code lu : tapez le mot de passe du téléphone");
+    $app.querySelector('input[name="pw"]')?.focus();
+  } catch (e) {
+    if (!/cancel|annul/i.test(String(e?.message || e))) toast("L’appareil photo n’a pas pu s’ouvrir : autorisez-le pour Bujo dans les réglages du téléphone.");
+  }
+}
 async function pasteLink() {
   const input = $app.querySelector('input[name="link"]');
   if (!input) return;
