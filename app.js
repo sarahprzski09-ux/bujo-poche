@@ -2,6 +2,7 @@
 // Aujourd'hui · Agenda · Listes · Journal & ma journée · Projets & appart, synchronisés (chiffrés) avec Bujo sur l'ordinateur.
 import { unb64url } from "./core.js";
 import { stickerSvg } from "./stickers.js";
+import { taskReminders } from "./task-reminders.js";
 import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
@@ -372,7 +373,7 @@ function menuSheet() {
   MENU = menuSections();
   openSheet(
     "Menu",
-    `<input class="mn-q" data-menuq type="search" placeholder="🔍 Chercher ou faire quelque chose…" autocomplete="off" enterkeyhint="search" />
+    `<input class="mn-q" data-menuq type="search" placeholder="🔍 Chercher ou faire quelque chose…" enterkeyhint="search" />
      <div class="mn-list" id="mn-list">${MENU.map(menuRow).join("")}</div>`,
   );
 }
@@ -579,7 +580,8 @@ let hsWhere = "";
 let renderLater = false;
 const typingHere = () => {
   const a = document.activeElement;
-  return !!a && a.tagName === "TEXTAREA" && $app.contains(a);
+  // Seulement si un texte est en cours (après « Ajouter », le champ vidé laisse la liste se mettre à jour).
+  return !!a && $app.contains(a) && !!a.value && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && /^(text|search|)$/.test(a.getAttribute("type") ?? "")));
 };
 $app.addEventListener("focusout", () =>
   setTimeout(() => {
@@ -694,7 +696,7 @@ function renderScreen() {
 
 const tick = (done, act, id, extra = "") => `<button class="tick ${done ? "on" : ""}" data-act="${act}" data-id="${id}" ${extra} aria-label="${done ? "Décocher" : "Cocher"}"><span></span></button>`;
 const section = (title, inner, cls = "") => `<section class="block ${cls}"><h2>${title}</h2>${inner}</section>`;
-const addForm = (act, ph, k, extra = "") => `<form class="inline-add" data-act="${act}" ${extra}><input name="t" data-k="${k}" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="done" /><button aria-label="Ajouter">+</button></form>`;
+const addForm = (act, ph, k, extra = "") => `<form class="inline-add" data-act="${act}" ${extra}><input name="t" data-k="${k}" placeholder="${esc(ph)}" enterkeyhint="done" /><button aria-label="Ajouter">+</button></form>`;
 
 // ---------- Aujourd'hui ----------
 function todoRow(t) {
@@ -905,7 +907,7 @@ function listPickSheet() {
   openSheet(
     "Ajouter dans une liste",
     `${fld("Liste", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}
-     ${fld("Quoi ? (plusieurs : virgules)", `<input name="text" required autofocus autocomplete="off" />`)}`,
+     ${fld("Quoi ? (plusieurs : virgules)", `<input name="text" required autofocus />`)}`,
     {
       submitLabel: "Ajouter",
       submit: (f) => {
@@ -1095,7 +1097,7 @@ function viewLists() {
              <div class="basket-actions"><button data-act="uncheck">Tout décocher</button><button data-act="clearchecked">Retirer les cochés</button></div></details>`
           : ""
       }`,
-    foot: `<form class="add" data-act="additem"><input name="t" data-k="item-add" placeholder="Ajouter… (plusieurs : virgules)" autocomplete="off" enterkeyhint="done" /><button aria-label="Ajouter">+</button></form>`,
+    foot: `<form class="add" data-act="additem"><input name="t" data-k="item-add" placeholder="Ajouter… (plusieurs : virgules)" enterkeyhint="done" /><button aria-label="Ajouter">+</button></form>`,
   };
 }
 function stars(n) {
@@ -1196,7 +1198,7 @@ function viewGifts(list, items) {
 const peopleChips = (name, cur, multi, withMe = true) => {
   const sel = new Set(Array.isArray(cur) ? cur : cur ? [cur] : []);
   const list = [...new Set([...(withMe ? [ME] : []), ...giftPeople(), ...sel])];
-  return `<div class="radios pp">${list.map((p) => `<label><input type="${multi ? "checkbox" : "radio"}" name="${name}" value="${esc(p)}" ${sel.has(p) ? "checked" : ""} /><span>${p === ME ? "🙋 Moi" : esc(p)}</span></label>`).join("")}</div><input name="${name}-new" placeholder="+ une autre personne" autocomplete="off" />`;
+  return `<div class="radios pp">${list.map((p) => `<label><input type="${multi ? "checkbox" : "radio"}" name="${name}" value="${esc(p)}" ${sel.has(p) ? "checked" : ""} /><span>${p === ME ? "🙋 Moi" : esc(p)}</span></label>`).join("")}</div><input name="${name}-new" placeholder="+ une autre personne" />`;
 };
 function giftItemSheet(list, it) {
   const isNew = !it;
@@ -1274,7 +1276,7 @@ function searchesHtml(source) {
   return section(`🔎 Recherches <small>${asks.length}</small>`, asks.map(block).join(""), "c3");
 }
 const askForm = (source) =>
-  targetList(source) ? `<form class="inline-add ask-form" data-act="askfind" data-src="${source}"><input name="t" data-k="ask-${source}" placeholder="${source === "serie" ? "Chercher une série à ajouter…" : "Chercher un film à ajouter…"}" autocomplete="off" enterkeyhint="search" /><button aria-label="Chercher">🔎</button></form>` : "";
+  targetList(source) ? `<form class="inline-add ask-form" data-act="askfind" data-src="${source}"><input name="t" data-k="ask-${source}" placeholder="${source === "serie" ? "Chercher une série à ajouter…" : "Chercher un film à ajouter…"}" enterkeyhint="search" /><button aria-label="Chercher">🔎</button></form>` : "";
 
 /** Combien d'affiches montrer dans la liste ouverte (et pour quel filtre). */
 const GMORE = { list: null, f: null, n: 40 };
@@ -1587,7 +1589,7 @@ function viewEcrans() {
     const v = N.etab === "soiree" ? viewSoiree() : viewDiscover();
     return { ...v, back: false, title: "Séries & films", script: N.etab === "soiree" ? "on regarde quoi ce soir ?" : v.script, head: seg, body: v.body };
   }
-  const search = `<div class="search"><input type="search" data-k="esearch" data-act="esearch" value="${esc(N.q)}" placeholder="Chercher une série, un film…" autocomplete="off" enterkeyhint="search" />${N.q ? `<button data-act="eclear" aria-label="Effacer">✕</button>` : ""}</div>`;
+  const search = `<div class="search"><input type="search" data-k="esearch" data-act="esearch" value="${esc(N.q)}" placeholder="Chercher une série, un film…" enterkeyhint="search" />${N.q ? `<button data-act="eclear" aria-label="Effacer">✕</button>` : ""}</div>`;
   const waiting = coll("screenActions").length;
   const note = waiting ? `<p class="fine center">${waiting} action${waiting > 1 ? "s" : ""} en attente : Bujo sur l’ordinateur les enverra à Bingers.</p>` : "";
   let body;
@@ -2495,7 +2497,13 @@ const numId = (s) => {
 let lnBusy = false;
 async function nativeReminders(force = false) {
   const LN = plug("LocalNotifications");
-  const list = (S.data?.prefs?.reminders ?? []).filter((r) => r.at > Date.now() + 30_000).slice(0, 120);
+  // Les tâches sont recalculées ici : une tâche ajoutée sur le téléphone a son rappel, même ordinateur éteint.
+  const ta = S.data?.prefs?.tasksAt;
+  const mine = ta === null ? [] : taskReminders(coll("todos"), today(), { morning: ta || "09:00" });
+  const list = [...(S.data?.prefs?.reminders ?? []).filter((r) => !/^taches?:/.test(r.id)), ...mine]
+    .filter((r) => r.at > Date.now() + 30_000)
+    .sort((a, b) => a.at - b.at)
+    .slice(0, 120);
   if (!LN || lnBusy) return;
   const key = JSON.stringify(list.map((r) => [r.id, r.at, r.title, r.body]));
   if (!force && lsGet(LN_KEY) === key) return;
@@ -2718,7 +2726,7 @@ function consumedSheet() {
   const opts = [...new Set(coll("listItems").filter((i) => ids.has(i.listId) && !isFinished(find("lists", i.listId), i.status)).map((i) => i.text))].slice(0, 400);
   openSheet(
     "Aujourd’hui j’ai vu / lu…",
-    `${fld("Titre ou lien YouTube", `<input name="text" list="consumed-opts" required autocomplete="off" placeholder="Choisir, écrire, ou coller un lien YouTube" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>`)}
+    `${fld("Titre ou lien YouTube", `<input name="text" list="consumed-opts" required placeholder="Choisir, écrire, ou coller un lien YouTube" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>`)}
      ${fld("Dans", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}
      ${fld("Quand", radios("day", [[today(), "Aujourd’hui"], [addDays(today(), -1), "Hier"], [addDays(today(), -2), "Avant-hier"]], today()))}
      ${fld("Durée (min, si tu la connais)", `<input name="min" type="number" inputmode="numeric" min="1" max="600" placeholder="les vidéos YouTube la trouvent toutes seules" />`)}
@@ -3811,6 +3819,7 @@ $app.addEventListener("submit", async (e) => {
   }
   const k = f.t.dataset.k;
   f.t.value = "";
+  render(); // l'ajout apparaît tout de suite (le redessin attendait la fin de la saisie)
   setTimeout(() => {
     const input = $app.querySelector(`[data-k="${k}"]`);
     if (input) (input.value = ""), input.focus();
