@@ -244,6 +244,13 @@ const ICONS = {
   accueil: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10M10 20v-5h4v5"/>'),
   appart: svg('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>'),
   mois: svg('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
+  menu: svg('<path d="M4 7h16M4 12h16M4 17h10"/>'),
+  cycle: svg('<path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><circle cx="19" cy="5" r="2"/>'),
+  reglages: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'),
+  argent: svg('<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M16 15h2"/>'),
+  papiers: svg('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>'),
+  contacts: svg('<circle cx="12" cy="9" r="3.5"/><path d="M5 20c1.2-3.6 4-5 7-5s5.8 1.4 7 5"/>'),
+  mdp: svg('<rect x="5" y="10" width="14" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
   annee: svg('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>'),
 };
 // ---------- Barre du bas : 4 onglets au choix (le reste sous ⋯) ----------
@@ -262,8 +269,8 @@ const DOCK_ALL = [
 const DOCK_KEY = "bujo-poche-dock2";
 const dockKeys = () => {
   const saved = lsGet(DOCK_KEY);
-  const ok = Array.isArray(saved) ? saved.filter((k) => DOCK_ALL.some(([x]) => x === k)).slice(0, 4) : [];
-  return ok.length ? ok : ["accueil", "journal", "ecrans", "agenda"];
+  const ok = Array.isArray(saved) ? saved.filter((k) => DOCK_ALL.some(([x]) => x === k)).slice(0, 3) : [];
+  return ok.length ? ok : ["accueil", "jour", "agenda"];
 };
 const TABS = DOCK_ALL.filter(([k]) => ["jour", "agenda", "listes", "ecrans"].includes(k));
 /** Où mène un onglet de la barre, et s'il est celui qu'on regarde. */
@@ -281,18 +288,131 @@ function dockSheet() {
   const cur = dockKeys();
   openSheet(
     "Ma barre du bas",
-    `<p class="muted">Choisissez jusqu’à 4 onglets. Tout le reste est sur l’accueil.</p>
+    `<p class="muted">Choisissez jusqu’à 3 onglets. Le bouton « Menu », toujours à droite, mène à tout le reste.</p>
      <div class="dock-pick">${DOCK_ALL.map(([k, l]) => `<label><input type="checkbox" name="d-${k}" ${cur.includes(k) ? "checked" : ""} /><span>${ICONS[k] ?? ""}${esc(l)}</span></label>`).join("")}</div>`,
     {
       submit: (f) => {
         const picked = DOCK_ALL.map(([k]) => k).filter((k) => f[`d-${k}`]);
         if (!picked.length) return alert("Choisissez au moins un onglet."), false;
-        if (picked.length > 4) return alert("4 onglets au plus : décochez-en un."), false;
+        if (picked.length > 3) return alert("3 onglets au plus : décochez-en un."), false;
         lsSet(DOCK_KEY, picked);
         render();
       },
     },
   );
+}
+
+// ---------- Menu : toutes les rubriques, comme sur l'ordinateur, et une recherche « Chercher ou faire… » ----------
+let MENU = [];
+/** Ce qui se trouve dans le menu : les rubriques dans l'ordre de l'ordinateur, avec leur petit chiffre du jour. */
+function menuSections() {
+  const t = today();
+  const todosT = coll("todos").filter((x) => !x.done && (!x.day || x.day <= t)).length;
+  const eventsT = eventsBetween(t, t).filter((x) => x.ev.kind !== "travail").length;
+  const listsT = coll("lists").filter((l) => l.kind !== "gallery").length;
+  const showsT = coll("screen").filter((x) => x.kind === "show" && x.next && (!x.next.aired_at || x.next.aired_at.slice(0, 10) <= t) && !["stopped", "watch_later", "completed"].includes(x.status)).length;
+  const projects = coll("projects").filter((p) => !p.archived).length;
+  const due = coll("maintenance").filter((m) => (m.next ?? (m.last ? addMonths(m.last, m.everyMonths || 1) : t)) <= t).length;
+  const written = coll("journal").some((j) => j.date === t && j.text?.trim());
+  const nav = (p) => ({ nav: p });
+  const act = (a, id) => ({ act: [a, id] });
+  return [
+    { k: "accueil", label: "Accueil", sub: "", ...nav({ tab: "plus", more: null, project: null }) },
+    { k: "jour", label: "À faire", sub: todosT ? `${todosT}` : "", ...nav({ tab: "jour" }) },
+    { k: "agenda", label: "Agenda", sub: eventsT ? `${eventsT} aujourd’hui` : "", ...nav({ tab: "agenda" }) },
+    { k: "papiers", label: "Papiers & santé", off: true },
+    { k: "argent", label: "Argent", off: true },
+    { k: "listes", label: "Listes", sub: listsT ? `${listsT}` : "", ...nav({ tab: "listes", list: null }) },
+    { k: "ecrans", label: "Écrans", sub: showsT ? `${showsT} épisode${showsT > 1 ? "s" : ""}` : "séries & films", ...nav({ tab: "ecrans", show: null }) },
+    { k: "projets", label: "Projets & moodboards", sub: projects ? `${projects}` : "", ...nav({ tab: "plus", more: "projets", ptab: "projets", project: null }) },
+    { k: "appart", label: "Appart", sub: due ? `${due} entretien${due > 1 ? "s" : ""}` : "", ...nav({ tab: "plus", more: "projets", ptab: "appart", project: null }) },
+    { k: "journal", label: "Journal & ma journée", sub: written ? "page écrite" : "", ...nav({ tab: "plus", more: "journal", jtab: "journal" }) },
+    { k: "cycle", label: "Mon cycle", sub: cycleLine(), ...act("cyclesheet") },
+    { k: "mois", label: "Statistiques", sub: "mon mois, mon année", ...nav({ tab: "plus", more: "mois", rmonth: t.slice(0, 7), project: null }) },
+    { k: "contacts", label: "Contacts", off: true },
+    { k: "mdp", label: "Mots de passe", off: true },
+    { k: "reglages", label: "Réglages", sub: "", ...nav({ tab: "plus", more: "reglages", project: null }) },
+  ];
+}
+/** Tout ce que la recherche peut trouver : rubriques, parties, actions, listes, séries et films, projets. */
+function menuIndex() {
+  const t = today();
+  const nav = (p) => ({ nav: p });
+  const act = (a, id) => ({ act: [a, id] });
+  const qa = (k) => ({ qa: k });
+  const out = menuSections().filter((x) => !x.off).map((x) => ({ ...x, kind: "Rubrique", icon: ICONS[x.k] ?? "" }));
+  const part = (label, icon, p, words = "") => out.push({ kind: "Partie", label, icon, words, ...nav(p) });
+  part("Ma journée", "⏱️", { tab: "plus", more: "journal", jtab: "journee" }, "activites temps");
+  part("Mon mois", "📊", { tab: "plus", more: "mois", rmonth: t.slice(0, 7), project: null }, "statistiques recap");
+  part("Mon année", "🗓️", { tab: "plus", more: "annee", ryear: t.slice(0, 4), project: null }, "statistiques bilan");
+  for (const [k, l] of [["suivre", "À suivre"], ["series", "Séries"], ["films", "Films"], ["soiree", "Ce soir / soirée film"], ["decouvrir", "Découvrir"]]) part(l, "🎬", { tab: "ecrans", etab: k, show: null }, "ecrans");
+  const action = (label, icon, x, words = "") => out.push({ kind: "Action", label, icon, words, ...x });
+  action("Ajouter une tâche", "☐", qa("tache"), "a faire todo");
+  action("Ajouter un rendez-vous", "📅", qa("rdv"), "agenda rappel evenement");
+  action("J’ai vu / lu", "🎬", qa("vu"), "film livre serie");
+  action("Noter une activité", "⏱️", qa("activite"), "ma journee temps");
+  action("Écrire une page", "📖", qa("page"), "journal");
+  action("Ajouter dans une liste", "🛒", qa("liste"), "courses");
+  action("Noter mes règles", "🩸", act("cyclesheet"), "cycle regles");
+  action("Mes états du jour", "🌤️", nav({ tab: "agenda" }), "etat humeur fatigue");
+  action("Apparence et style", "🎨", nav({ tab: "plus", more: "look", project: null }), "couleurs theme police");
+  action("Ma barre du bas", "▭", act("docksheet"), "onglets dock");
+  action("Rappels sur ce téléphone", "🔔", act("pushsheet"), "notifications");
+  action("Synchroniser maintenant", "↻", act("more", "sync"), "synchro");
+  for (const l of coll("lists")) out.push({ kind: "Liste", label: `${l.icon ?? ""} ${l.name}`.trim(), icon: "", ...nav({ tab: "listes", list: l.id, editing: false }) });
+  for (const x of coll("screen")) out.push({ kind: x.kind === "show" ? "Série" : "Film", label: x.title, icon: "", show: x.id });
+  for (const p of coll("projects").filter((p) => !p.archived)) out.push({ kind: "Projet", label: p.name ?? p.title ?? "Projet", icon: "", ...nav({ tab: "plus", more: "projets", ptab: "projets", project: p.id }) });
+  return out;
+}
+const menuRow = (x, i) =>
+  x.off
+    ? `<div class="mn-row off"><span class="mn-ic">${ICONS[x.k] ?? ""}</span><span class="grow">${esc(x.label)}</span><small>sur l’ordinateur</small></div>`
+    : `<button type="button" class="mn-row" data-act2="mgo" data-i="${i}"><span class="mn-ic">${x.icon ?? ICONS[x.k] ?? ""}</span><span class="grow">${esc(x.label)}${x.kind && x.kind !== "Rubrique" ? `<small class="mn-kind">${esc(x.kind)}</small>` : ""}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}<span class="chev">›</span></button>`;
+function menuSheet() {
+  MENU = menuSections();
+  openSheet(
+    "Menu",
+    `<input class="mn-q" data-menuq type="search" placeholder="🔍 Chercher ou faire quelque chose…" autocomplete="off" enterkeyhint="search" />
+     <div class="mn-list" id="mn-list">${MENU.map(menuRow).join("")}</div>`,
+  );
+}
+function menuSearch(q) {
+  const box = $sheet.querySelector("#mn-list");
+  if (!box) return;
+  const f = fold(q.trim());
+  if (!f) {
+    MENU = menuSections();
+    return void (box.innerHTML = MENU.map(menuRow).join(""));
+  }
+  const words = f.split(/\s+/);
+  MENU = menuIndex()
+    .filter((x) => {
+      const hay = fold(`${x.label} ${x.words ?? ""} ${x.kind ?? ""}`);
+      return words.every((w) => hay.includes(w));
+    })
+    .slice(0, 40);
+  box.innerHTML = MENU.map(menuRow).join("") || `<p class="muted center">Rien trouvé pour « ${esc(q)} ».</p>`;
+}
+function menuGo(i) {
+  const x = MENU[i];
+  if (!x) return;
+  if (x.nav || x.show) {
+    // La fenêtre du menu laisse sa place dans l'historique à l'écran choisi.
+    sheetPushed = false;
+    closeSheet(true);
+    if (x.show) askEps(x.show);
+    return go(x.show ? { tab: "ecrans", show: x.show, season: null, editing: false } : { ...x.nav, editing: false }, { replace: true });
+  }
+  closeSheet();
+  if (x.qa) return quickAddGo(x.qa);
+  const [a, id] = x.act;
+  const b = document.createElement("button");
+  b.dataset.act = a;
+  if (id != null) b.dataset.id = id;
+  b.hidden = true;
+  $app.appendChild(b);
+  b.click();
+  b.remove();
 }
 
 // ---------- Thème (couleurs choisies dans Bujo) ----------
@@ -424,7 +544,7 @@ function pageHead(v) {
         ${v.back ? `<button class="ph-btn" data-act="back" aria-label="Retour">${svgI('<path d="M15 5l-7 7 7 7"/>', 20)}</button>` : ""}
         <div class="ph-titles"><h1>${esc(v.title)}</h1>${v.script ? `<span class="ph-sub">${esc(v.script)}</span>` : ""}</div>
         ${statusHtml()}
-        ${N.tab === "plus" && !N.more ? "" : `<button class="ph-btn" data-act="menu" aria-label="Accueil : toutes les sections">⋯</button>`}
+        ${N.tab === "plus" && !N.more ? "" : `<button class="ph-btn" data-act="menu" aria-label="Menu : toutes les rubriques">⋯</button>`}
       </div>
       ${v.bar ? `<div class="ph-tools">${v.bar}</div>` : ""}
       ${v.head ?? ""}
@@ -543,12 +663,12 @@ function renderScreen() {
   else hsMemo = {};
   const dock = dockKeys().map((k) => DOCK_ALL.find(([x]) => x === k));
   const tabBtn = ([k, label]) => `<button class="${dockOn(k) ? "on" : ""}" data-act="tab" data-id="${k}">${ICONS[k]}<span>${label}</span></button>`;
-  const half = Math.ceil(dock.length / 2);
+  const half = Math.ceil((dock.length + 1) / 2);
   $app.innerHTML = `
     ${v.hero ?? pageHead(v)}
     <main class="${v.cls ?? ""}">${v.body}</main>
     ${foot}
-    <nav class="dock">${dock.slice(0, half).map(tabBtn).join("")}<button class="dock-add" ${fabAttrs ?? 'data-act="quickadd"'} aria-label="Ajouter">+</button>${dock.slice(half).map(tabBtn).join("")}</nav>`;
+    <nav class="dock">${dock.slice(0, half).map(tabBtn).join("")}<button class="dock-add" ${fabAttrs ?? 'data-act="quickadd"'} aria-label="Ajouter">+</button>${dock.slice(half).map(tabBtn).join("")}<button class="${!dock.some(([k]) => dockOn(k)) ? "on" : ""}" data-act="menu">${ICONS.menu}<span>Menu</span></button></nav>`;
   $app.querySelectorAll(HSCROLL).forEach((el, i) => {
     if (hsMemo[i] != null) el.scrollLeft = hsMemo[i];
     else {
@@ -738,6 +858,14 @@ function confetti(msg) {
 }
 
 /** Le bouton + du milieu : tout ajouter depuis n'importe où. */
+function quickAddGo(k) {
+  if (k === "tache") return newTodoSheet(N.tab === "jour" ? N.jsel : null);
+  if (k === "rdv") return eventSheet();
+  if (k === "vu") return consumedSheet();
+  if (k === "activite") return logSheet(null, today());
+  if (k === "page") return entrySheet();
+  if (k === "liste") return listPickSheet();
+}
 function quickAddSheet() {
   const b = (k, icon, label, sub) => `<button type="button" class="qa" data-act2="qa" data-k="${k}"><span class="qa-ic">${icon}</span><span><b>${label}</b><small>${sub}</small></span></button>`;
   openSheet(
@@ -1715,6 +1843,7 @@ function viewPlus() {
   if (N.more === "mois") return viewMonth();
   if (N.more === "annee") return viewYear();
   if (N.more === "look") return viewLook();
+  if (N.more === "reglages") return viewSettings();
   const t = today();
   const pages = coll("journal").length;
   const mins = coll("dayLogs").filter((l) => l.date === t).reduce((s, l) => s + (l.minutes || 0), 0);
@@ -1765,14 +1894,23 @@ function viewPlus() {
         ${tile('data-act="more" data-id="mois"', ICONS.mois, "Mon mois", 3, `${filmsM} vu${filmsM > 1 ? "s" : ""} ou lu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}`, "full")}
         ${tile('data-act="more" data-id="annee"', ICONS.annee, "Mon année", 5, `${t.slice(0, 4)} · le bilan de l’année`, "full")}
       </div>
-      <div class="pl-list">
+      <div class="pl-list"><button data-act="more" data-id="reglages"><span>${ICONS.reglages}</span><span class="grow">Réglages</span><span class="chev">›</span></button></div>`,
+  };
+}
+/** Réglages de ce téléphone (avant, en bas de l'accueil). */
+function viewSettings() {
+  return {
+    title: "Réglages",
+    script: "sur ce téléphone",
+    back: true,
+    body: `<div class="pl-list">
         <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence et style</span><span class="chev">›</span></button>
         <button data-act="docksheet"><span>▭</span><span class="grow">Ma barre du bas</span><span class="chev">›</span></button>
         <button data-act="pushsheet"><span>🔔</span><span class="grow">Rappels sur ce téléphone</span><span class="chev">›</span></button>
         <button data-act="more" data-id="sync"><span>↻</span><span class="grow">Synchroniser maintenant</span></button>
         <button class="danger" data-act="more" data-id="logout"><span>✕</span><span class="grow">Déconnecter ce téléphone</span></button>
       </div>
-      <p class="fine center">Synchronisé avec Bujo sur l’ordinateur, chiffré. Contacts, argent et papiers restent sur l’ordinateur.</p>`,
+      <p class="fine center">Synchronisé avec Bujo sur l’ordinateur, chiffré. Contacts, argent, papiers et mots de passe restent sur l’ordinateur.</p>`,
   };
 }
 
@@ -2848,6 +2986,9 @@ function closeSheet(fromPop = false) {
       }
     }, 0);
 }
+$sheet.addEventListener("input", (e) => {
+  if (e.target.matches?.("[data-menuq]")) menuSearch(e.target.value);
+});
 $sheet.addEventListener("click", (e) => {
   const jw = e.target.closest("[data-jw]");
   if (jw) {
@@ -3073,14 +3214,6 @@ function stepSheet(p, s) {
     del: () => put("projects", { ...p, steps: p.steps.filter((x) => x.id !== s.id) }),
   });
 }
-function menuSheet() {
-  openSheet(
-    "Bujo dans ma poche",
-    `<p class="muted">Synchronisé avec Bujo sur l’ordinateur, chiffré avec le mot de passe du téléphone. Contacts, argent et papiers restent sur l’ordinateur.</p>
-     <button type="button" class="btn wide" data-act2="sync">↻ Synchroniser maintenant</button>
-     <button type="button" class="btn wide danger-soft" data-act2="logout">Déconnecter ce téléphone</button>`,
-  );
-}
 $sheet.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act2]");
   if (!el) return;
@@ -3112,16 +3245,10 @@ $sheet.addEventListener("click", (e) => {
     return setMoment(el.dataset.t, el.dataset.k);
   }
   if (el.dataset.act2 === "qa") {
-    const k = el.dataset.k;
     closeSheet();
-    if (k === "tache") return newTodoSheet(N.tab === "jour" ? N.jsel : null);
-    if (k === "rdv") return eventSheet();
-    if (k === "vu") return consumedSheet();
-    if (k === "activite") return logSheet(null, today());
-    if (k === "page") return entrySheet();
-    if (k === "liste") return listPickSheet();
-    return;
+    return quickAddGo(el.dataset.k);
   }
+  if (el.dataset.act2 === "mgo") return menuGo(Number(el.dataset.i));
   if (el.dataset.act2 === "showact") {
     showAct(find("screen", el.dataset.t), el.dataset.id);
     const t = find("screen", el.dataset.t);
@@ -3212,6 +3339,8 @@ $app.addEventListener("click", (e) => {
   const id = el.dataset.id;
   const t = today();
   switch (act) {
+    case "menu":
+      return menuSheet();
     case "tab":
       // Onglets qui mènent dans « Mon carnet » (projets, appart, journal, mon mois).
       if (DOCK_ROUTE[id]) return go({ ...DOCK_ROUTE[id], editing: false }, { replace: true });
@@ -3318,6 +3447,7 @@ $app.addEventListener("click", (e) => {
       if (id === "mois") return go({ more: "mois", rmonth: today().slice(0, 7), project: null });
       if (id === "annee") return go({ more: "annee", ryear: today().slice(0, 4), project: null });
       if (id === "look") return go({ more: "look", project: null });
+      if (id === "reglages") return go({ tab: "plus", more: "reglages", project: null });
       if (id === "sync") return sync();
       if (id === "logout") return confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.") && forgetAll();
       return;
@@ -3345,8 +3475,6 @@ $app.addEventListener("click", (e) => {
       return seasonAll(find("screen", N.show), Number(id));
     case "movie":
       return movieSheet(find("screen", id));
-    case "menu":
-      return go({ tab: "plus", more: null, project: null });
     case "look":
       return setLook({ [el.dataset.k]: el.dataset.k === "size" ? Number(el.dataset.v) : el.dataset.v });
     case "look-reset":

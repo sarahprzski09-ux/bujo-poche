@@ -1069,3 +1069,16 @@ html.styled .mo-day { font-family: var(--serif); }
 .hm-jfoot { display: flex; align-items: center; gap: 10px; }
 .paste-btn { border: 0; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); }
 .jw-tools .paste-btn { margin-left: auto; }
+/* Menu : toutes les rubriques (comme sur l'ordinateur) et la recherche */
+.mn-q { width: 100%; font-size: 16px; padding: 12px 14px; border-radius: 14px; }
+.mn-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.mn-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 14px; background: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-align: left; }
+.mn-row:active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.mn-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mn-row > small { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.mn-kind { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+.mn-ic { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 17px; }
+.mn-ic svg { width: 19px; height: 19px; }
+.mn-row.off { opacity: .45; }
+.mn-row.off .mn-ic { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--muted); }
+.mn-row .chev { color: var(--muted); }
