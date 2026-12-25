@@ -3054,36 +3054,79 @@ const popRadios = (cur) =>
     "pops",
   );
 
+// Fenêtre « Ajouter » de l'agenda : le type en tuiles, le jour et l'heure en pastilles, le reste replié.
+const EV_KINDS = [
+  ["rdv", "📅", "Rendez-vous", 2],
+  ["tache", "☐", "Tâche", 3],
+  ["rappel", "🔔", "Rappel", 4],
+  ["anniversaire", "🎂", "Anniversaire", 1],
+  ["evenement", "✨", "Événement", 5],
+  ["travail", "💼", "Travail", 6],
+];
+const EV_HOURS = ["09:00", "12:00", "14:00", "18:00"];
+const dayChipLabel = (d) => {
+  const t = today();
+  if (d === t) return "Aujourd’hui";
+  if (d === addDays(t, 1)) return "Demain";
+  const w = WD_SHORT[dateOf(d).getDay()];
+  return `${w[0].toUpperCase()}${w.slice(1)}. ${Number(d.slice(8))}${d.slice(0, 7) !== t.slice(0, 7) ? ` ${MONTHS_SHORT_FR[Number(d.slice(5, 7)) - 1]}` : ""}`;
+};
+const dayLong = (d) => {
+  const t = today();
+  if (d === t) return "aujourd’hui";
+  if (d === addDays(t, 1)) return "demain";
+  return fmtDay(d).toLowerCase();
+};
 function eventSheet(ev) {
   const isNew = !ev;
-  ev = ev ?? { id: uid(), title: "", date: N.tab === "agenda" ? N.aday : today(), repeat: "none", pop: 5, kind: "rdv" };
+  const t = today();
+  ev = ev ?? { id: uid(), title: "", date: N.tab === "agenda" && N.aday ? N.aday : t, repeat: "none", pop: 5, kind: "rdv" };
+  const kinds = EV_KINDS.filter(([k]) => isNew || k !== "tache");
+  const days = [...new Set([t, addDays(t, 1), ev.date])];
+  const start = ev.start ?? "";
+  const hours = EV_HOURS.includes(start) || !start ? EV_HOURS : [...EV_HOURS, start].sort();
+  const chip = (name, v, label, on, extra = "") => `<label class="evc"><input type="radio" name="${name}" value="${esc(v)}" ${on ? "checked" : ""} ${extra} /><span>${label}</span></label>`;
+  const row = (k, label, body) => `<details class="ev-row"><summary>${label}<span class="ev-sum" data-sum="${k}"></span></summary><div class="ev-rbody">${body}</div></details>`;
   openSheet(
-    isNew ? "Nouvel événement" : "Événement",
-    `${fld("Titre", `<input name="title" value="${esc(ev.title)}" required ${isNew ? "autofocus" : ""} />`)}
-     ${radios("kind", [["rdv", "Rendez-vous"], ["evenement", "Événement"], ["anniversaire", "Anniversaire 🎂"], ["rappel", "Rappel 🔔"], ["travail", "Travail 💼"], ...(isNew ? [["tache", "Tâche ☐ (to-do)"]] : [])], ev.kind ?? "rdv")}
-     <p class="fine">Travail : une plage horaire (ex. 9:00–16:00), à répéter chaque semaine ; elle disparaît les jours de vacances.</p>
-     <div class="two">${fld("Date", `<input type="date" name="date" value="${esc(ev.date)}" required />`)}${fld(
-       "Répéter",
-       `<select name="repeat">${[["none", "Non"], ["weekly", "Chaque semaine"], ["monthly", "Chaque mois"], ["yearly", "Chaque année"]].map(([v, l]) => `<option value="${v}" ${ev.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select>`,
-     )}</div>
-     <div class="two">${fld("Début (vide = journée)", `<input type="time" name="start" value="${esc(ev.start ?? "")}" />`)}${fld("Fin", `<input type="time" name="end" value="${esc(ev.end ?? "")}" />`)}</div>
-     ${fld("Couleur", radios("color", [...[1, 2, 3, 4, 5, 6].map((n) => [`p${n}`, "", `--c:${pop(n)}`]), ...EXTRA_COLORS.map((c) => [c, "", `--c:${c}`])], ev.color || `p${ev.pop ?? 5}`, "pops"))}
-     ${fld("Motif de la bulle", radios("pattern", PATTERNS.map((p) => [p.k, esc(p.label), evStyle({ ...ev, pattern: p.k })]), ev.pattern ?? "", "pats"))}
-     ${fld("Domaines (facultatif, plusieurs possibles)", `<div class="radios">${DOMAINS.map((d) => `<label><input type="checkbox" name="dom-${d.k}" ${ev.domains?.includes(d.k) ? "checked" : ""} /><span>${d.icon} ${esc(d.label)}</span></label>`).join("")}</div>`)}
-     ${fld("Note", `<textarea name="note" rows="2">${esc(ev.note ?? "")}</textarea>`)}`,
+    isNew ? "Ajouter" : "Modifier",
+    `<div class="evf" data-evform data-new="${isNew ? 1 : ""}">
+       <div class="ev-tiles">${kinds.map(([k, ic, label, c]) => `<label class="ev-tile" style="--c:${pop(c)}"><input type="radio" name="kind" value="${k}" ${(ev.kind ?? "rdv") === k ? "checked" : ""} /><span><i>${ic}</i>${label}</span></label>`).join("")}</div>
+       <input class="ev-title" name="title" value="${esc(ev.title)}" required ${isNew ? "autofocus" : ""} placeholder="Quoi ?" aria-label="Titre" />
+       <div class="ev-when">
+         <p class="ev-lbl">Quand</p>
+         <div class="ev-chips">${days.map((d) => chip("dateq", d, dayChipLabel(d), d === ev.date)).join("")}${chip("dateq", "other", "📅 Autre")}</div>
+         <input class="ev-other" type="date" name="dateother" value="${esc(ev.date)}" aria-label="Autre jour" />
+         <div class="ev-time">
+           <div class="ev-chips">${chip("timeq", "", "Journée", !start)}${hours.map((h) => chip("timeq", h, h.replace(":", " h ").replace(/ 00$/, "").replace(/^0/, ""), h === start)).join("")}${chip("timeq", "other", "⏱ Autre")}</div>
+           <input class="ev-other" type="time" name="starto" value="${esc(start)}" aria-label="Heure" />
+         </div>
+       </div>
+       <div class="ev-rows">
+         ${row("end", "Fin", `<input type="time" name="end" value="${esc(ev.end ?? "")}" aria-label="Heure de fin" />`)}
+         ${row("repeat", "Répéter", `<select name="repeat">${[["none", "Non"], ["weekly", "Chaque semaine"], ["monthly", "Chaque mois"], ["yearly", "Chaque année"]].map(([v, l]) => `<option value="${v}" ${ev.repeat === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+         ${row("color", "Couleur et motif", `${radios("color", [...[1, 2, 3, 4, 5, 6].map((n) => [`p${n}`, "", `--c:${pop(n)}`]), ...EXTRA_COLORS.map((c) => [c, "", `--c:${c}`])], ev.color || `p${ev.pop ?? 5}`, "pops")}${radios("pattern", PATTERNS.map((p) => [p.k, esc(p.label), evStyle({ ...ev, pattern: p.k })]), ev.pattern ?? "", "pats")}`)}
+         ${row("dom", "Domaine", `<div class="radios">${DOMAINS.map((d) => `<label><input type="checkbox" name="dom-${d.k}" ${ev.domains?.includes(d.k) ? "checked" : ""} /><span>${d.icon} ${esc(d.label)}</span></label>`).join("")}</div>`)}
+         ${row("note", "Note", `<textarea name="note" rows="2">${esc(ev.note ?? "")}</textarea>`)}
+       </div>
+       <p class="fine ev-hint" data-for="travail">Travail : une plage horaire (ex. 9 h – 16 h), répétée chaque semaine. Elle disparaît les jours de vacances.</p>
+     </div>`,
     {
+      submitLabel: isNew ? "Ajouter" : "Enregistrer",
       submit: (f) => {
         const kind = f.kind || "rdv";
+        const date = f.dateq === "other" ? f.dateother || t : f.dateq || ev.date;
+        const st = f.timeq === "other" ? f.starto : f.timeq;
+        if (!f.title.trim()) return false;
         // Une tâche va directement dans la to-do, au jour choisi.
-        if (kind === "tache") return void put("todos", { id: uid(), text: f.title.trim(), done: false, day: f.date });
+        if (kind === "tache") return void put("todos", { id: uid(), text: f.title.trim(), done: false, day: date });
         put("events", {
           ...ev,
           title: f.title.trim(),
           kind,
-          date: f.date,
+          date,
           repeat: kind === "anniversaire" && f.repeat === "none" ? "yearly" : f.repeat,
-          start: kind === "anniversaire" ? undefined : f.start || undefined,
-          end: kind === "anniversaire" ? undefined : f.end || undefined,
+          start: kind === "anniversaire" ? undefined : st || undefined,
+          end: kind === "anniversaire" || !st ? undefined : f.end || undefined,
           pop: f.color?.startsWith("p") ? Number(f.color.slice(1)) : ev.pop || 5,
           color: f.color && !f.color.startsWith("p") ? f.color : undefined,
           pattern: f.pattern || undefined,
@@ -3097,7 +3140,52 @@ function eventSheet(ev) {
       del: isNew ? null : () => remove("events", ev.id),
     },
   );
+  evFormSync();
 }
+/** Met la fenêtre « Ajouter » à jour : ce qui se montre selon le type, les résumés des lignes, le texte du bouton. */
+function evFormSync(changed) {
+  const box = $sheet.querySelector("[data-evform]");
+  if (!box) return;
+  const form = box.closest("form");
+  const val = (n) => form.querySelector(`[name="${n}"]:checked`)?.value ?? form.querySelector(`[name="${n}"]`)?.value ?? "";
+  const kind = val("kind") || "rdv";
+  box.dataset.kind = kind;
+  if (changed?.name === "kind" && kind === "travail" && form.repeat.value === "none") form.repeat.value = "weekly";
+  const dq = val("dateq");
+  const tq = val("timeq");
+  box.dataset.dother = dq === "other" ? 1 : "";
+  box.dataset.tother = tq === "other" ? 1 : "";
+  if (changed?.name === "dateq" && dq === "other") setTimeout(() => form.dateother.showPicker?.() ?? form.dateother.focus(), 0);
+  if (changed?.name === "timeq" && tq === "other") setTimeout(() => form.starto.showPicker?.() ?? form.starto.focus(), 0);
+  const date = dq === "other" ? form.dateother.value || today() : dq;
+  const st = tq === "other" ? form.starto.value : tq;
+  const noTime = kind === "tache" || kind === "anniversaire";
+  const sum = (k, txt) => {
+    const el = box.querySelector(`[data-sum="${k}"]`);
+    if (el) el.textContent = txt;
+  };
+  sum("end", form.end.value ? form.end.value.replace(":", " h ") : st ? "facultatif" : "—");
+  sum("repeat", form.repeat.selectedOptions[0]?.textContent ?? "");
+  const pat = PATTERNS.find((p) => p.k === val("pattern"));
+  sum("color", pat && pat.k ? pat.label : "uni");
+  const sw = box.querySelector('[data-sum="color"]');
+  const c = val("color");
+  if (sw) sw.style.setProperty("--c", c.startsWith("p") ? pop(Number(c.slice(1))) : c || pop(5));
+  const doms = DOMAINS.filter((d) => form[`dom-${d.k}`]?.checked);
+  sum("dom", doms.length ? doms.map((d) => d.icon).join(" ") : "aucun");
+  sum("note", form.note.value.trim() ? "écrite" : "facultatif");
+  const btn = form.querySelector(".sheet-actions button.primary");
+  if (btn) {
+    const when = `${dayLong(date)}${!noTime && st ? ` à ${st.replace(":", " h ").replace(/ 00$/, "")}` : ""}`;
+    btn.textContent = box.dataset.new ? (kind === "tache" ? `Ajouter la tâche · ${dayLong(date)}` : `Ajouter · ${when}`) : "Enregistrer";
+  }
+}
+$sheet.addEventListener("change", (e) => {
+  if (e.target.closest?.("[data-evform]")) evFormSync(e.target);
+});
+$sheet.addEventListener("input", (e) => {
+  if (e.target.closest?.("[data-evform]") && e.target.name === "note") evFormSync(e.target);
+});
 function logSheet(log, date) {
   const isNew = !log;
   log = log ?? { id: uid(), date, tag: tags()[0]?.key ?? "autre", minutes: 30, text: "" };
