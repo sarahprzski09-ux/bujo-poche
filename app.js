@@ -344,6 +344,7 @@ function menuIndex() {
   const out = menuSections().filter((x) => !x.off).map((x) => ({ ...x, kind: "Rubrique", icon: ICONS[x.k] ?? "" }));
   const part = (label, icon, p, words = "") => out.push({ kind: "Partie", label, icon, words, ...nav(p) });
   part("Ma journée", "⏱️", { tab: "plus", more: "journal", jtab: "journee" }, "activites temps");
+  part("Mes images", "🖼️", { tab: "plus", more: "journal", jtab: "images" }, "photos galerie souvenirs");
   part("Mon mois", "📊", { tab: "plus", more: "mois", rmonth: t.slice(0, 7), project: null }, "statistiques recap");
   part("Mon année", "🗓️", { tab: "plus", more: "annee", ryear: t.slice(0, 4), project: null }, "statistiques bilan");
   for (const [k, l] of [["suivre", "À suivre"], ["series", "Séries"], ["films", "Films"], ["soiree", "Ce soir / soirée film"], ["decouvrir", "Découvrir"]]) part(l, "🎬", { tab: "ecrans", etab: k, show: null }, "ecrans");
@@ -1346,7 +1347,10 @@ function giftItemSheet(list, it) {
 
 // ---------- Chercher un film ou une série (l'ordinateur cherche chez Bingers, le téléphone choisit) ----------
 const SRC_LABEL = { film: "🎬 Film", serie: "📺 Série" };
-const asksOf = (source) => coll("deck").filter((c) => (c.state === "ask" || c.state === "answered") && (!source || c.source === source)).sort((a, b) => b.createdAt - a.createdAt);
+const asksOf = (source) => coll("deck").filter((c) => (c.state === "ask" || c.state === "answered") && !c.seenItem && (!source || c.source === source)).sort((a, b) => b.createdAt - a.createdAt);
+/** Recherches lancées depuis « J'ai vu / lu » (la fiche choisie complète ce qui a été noté). */
+const seenAsks = () => coll("deck").filter((c) => (c.state === "ask" || c.state === "answered") && c.seenItem && find("listItems", c.seenItem)).sort((a, b) => b.createdAt - a.createdAt);
+const SEARCHABLE = { film: "Bingers", serie: "Bingers", livre: "la base des livres" };
 const resultsOf = (askId) => coll("deck").filter((c) => c.state === "result" && c.ask === askId);
 function askSearch(source, q) {
   q = String(q ?? "").trim();
@@ -1977,6 +1981,7 @@ function viewPlus() {
         <textarea class="hm-jtext" data-k="home-journal" rows="3" placeholder="Pas encore écrit aujourd’hui. Comment ça va ?">${esc(mine?.text ?? "")}</textarea>
         <div class="hm-jfoot">${PASTE_BTN('textarea[data-k="home-journal"]')}<small class="hm-jsaved" id="hm-jsaved"></small></div>
       </section>
+      ${giftHtml()}
       ${section(
         `À faire <button class="link hm-all" data-act="tab" data-id="jour">tout voir ›</button>`,
         `<ul class="rows">${hmTodos.map(todoRow).join("") || `<li class="empty">Rien à faire 🎉</li>`}</ul>${hmMore ? `<button class="link" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} ›</button>` : ""}${addForm("addtodo", "Ajouter une tâche…", "todo-home")}`,
@@ -2156,7 +2161,16 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------- Journal & ma journée ----------
 function viewJournal() {
-  const seg = `<div class="seg"><button class="${N.jtab === "journee" ? "on" : ""}" data-act="jtab" data-id="journee">Ma journée</button><button class="${N.jtab === "journal" ? "on" : ""}" data-act="jtab" data-id="journal">Journal</button></div>`;
+  const seg = `<div class="seg"><button class="${N.jtab === "journee" ? "on" : ""}" data-act="jtab" data-id="journee">Ma journée</button><button class="${N.jtab === "journal" ? "on" : ""}" data-act="jtab" data-id="journal">Journal</button><button class="${N.jtab === "images" ? "on" : ""}" data-act="jtab" data-id="images">Images</button></div>`;
+  if (N.jtab === "images")
+    return {
+      back: true,
+      title: "Mes images",
+      script: `${coll("photos").length} image${coll("photos").length > 1 ? "s" : ""}`,
+      head: seg,
+      body: photosHtml(),
+      foot: `<label class="fab" aria-label="Ajouter des images">📷<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${today()}" hidden /></label>`,
+    };
   if (N.jtab === "journal") {
     const t = today();
     const all = [...coll("journal")].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
@@ -2190,6 +2204,7 @@ function viewJournal() {
             <div class="jd-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}">${m}</button>`).join("")}${mine?.mood ? `<span>${MOOD_WORDS[mine.mood - 1]}</span>` : ""}</div>
           </div>
         </section>
+        ${photoStripHtml(t)}
         <div class="jd-under"><button class="link" data-act="newentry">+ une page pour un autre jour</button></div>
         ${PJ.open ? "" : pastLockHtml()}${!PJ.open ? "" : `<div class="jd-bar"><h2>Les jours d’avant</h2><span class="sp"></span><button class="pj-relock" data-act="pastlock" aria-label="Refermer les jours d’avant">🔒</button>${months
           .slice(0, 4)
@@ -2318,6 +2333,120 @@ function pinSheet(p) {
   );
 }
 /** Photo de la galerie ou de l'appareil photo, réduite (JPEG ~1000 px) avant d'être ajoutée. */
+// ---------- Images du jour ----------
+/** Adresse affichable d'une image : « data: » (pas encore reprise par l'ordinateur) ou « img:… » (paquet chiffré). */
+const phUrl = (src) => (src?.startsWith("data:") ? src : image(src));
+/** Une photo du téléphone → JPEG réduit (côté le plus long : max). */
+async function fileToJpeg(file, max = 1280, q = 0.82) {
+  const url = await new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => res("");
+    r.readAsDataURL(file);
+  });
+  const img = await new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = rej;
+    im.src = url;
+  });
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext("2d");
+  g.fillStyle = "#fffaf3";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", q);
+}
+async function addDayPhotos(files, day) {
+  const list = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
+  if (!list.length) return;
+  toast(`📷 Ajout de ${list.length} image${list.length > 1 ? "s" : ""}…`);
+  let n = 0;
+  for (const f of list) {
+    try {
+      put("photos", { id: uid(), date: day || today(), src: await fileToJpeg(f), createdAt: Date.now() });
+      n++;
+    } catch {
+      // image illisible : ignorée
+    }
+  }
+  vibrate();
+  toast(n ? `✓ ${n} image${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}` : "Cette image ne s’ouvre pas.");
+}
+const dayPhotos = (d) => coll("photos").filter((p) => p.date === d).sort((a, b) => a.createdAt - b.createdAt);
+const allPhotos = () => [...coll("photos")].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+/** Une rangée d'images sous la page d'un jour, avec 📷 pour en ajouter. */
+function photoStripHtml(d) {
+  const list = dayPhotos(d);
+  return `<div class="phs"><p class="phs-l">Mes images du jour${list.length ? ` · ${list.length}` : ""}</p><div class="phs-row">${list
+    .map((p) => {
+      const u = phUrl(p.src);
+      return `<button type="button" class="phs-th" data-act="photo" data-id="${p.id}">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" loading="lazy" />` : `<span>🖼️</span>`}${p.fav ? "<i>⭐</i>" : ""}</button>`;
+    })
+    .join("")}<label class="phs-add">📷<small>ajouter</small><input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${d}" hidden /></label></div></div>`;
+}
+/** Grille d'images (mois ou galerie), avec le jour sur chaque image. */
+const photoCell = (p, cls = "") => {
+  const u = phUrl(p.src);
+  return `<button type="button" class="phc ${cls}" data-act="photo" data-id="${p.id}">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" loading="lazy" />` : `<span>🖼️</span>`}<i>${Number(p.date.slice(8))}</i>${p.fav ? "<b>⭐</b>" : ""}</button>`;
+};
+function photosHtml() {
+  const fav = N.phfav;
+  const list = allPhotos().filter((p) => !fav || p.fav);
+  const months = new Map();
+  for (const p of list) months.set(p.date.slice(0, 7), [...(months.get(p.date.slice(0, 7)) ?? []), p]);
+  return `<div class="ev-chips ph-filter"><button class="chip ${!fav ? "on" : ""}" data-act="phfav" data-id="">Tout · ${coll("photos").length}</button><button class="chip ${fav ? "on" : ""}" data-act="phfav" data-id="1">⭐ Favorites</button></div>
+    ${[...months.entries()].map(([m, ps]) => `<section class="phm"><h3>${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)} <small>${ps.length}</small></h3><div class="phg">${ps.map((p) => photoCell(p)).join("")}</div></section>`).join("") || `<p class="empty">${fav ? "Aucune image favorite pour l’instant." : "Pas encore d’image. Ajoute-en avec 📷 sous ta page du jour."}</p>`}`;
+}
+/** Une image en grand : légende, favorite, souvenirs, date, voir la page, supprimer. */
+function photoSheet(p) {
+  if (!p) return;
+  const u = phUrl(p.src);
+  openSheet(
+    "",
+    `<div class="evf">
+       <div class="ph-big">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" />` : `<span>🖼️ L’image arrive…</span>`}</div>
+       <input class="ev-title" name="caption" value="${esc(p.caption ?? "")}" placeholder="Une légende (facultatif)" aria-label="Légende" />
+       <div class="ev-chips">
+         <label class="evc"><input type="checkbox" name="fav" ${p.fav ? "checked" : ""} /><span>⭐ Favorite</span></label>
+         <label class="evc"><input type="checkbox" name="gift" ${p.noGift ? "" : "checked"} /><span>🎁 Dans les souvenirs</span></label>
+       </div>
+       <div class="ui-stat"><div>${esc(fmtLong(p.date))}<small>le jour de l’image</small></div><button type="button" class="ui-big" data-act2="phpage" data-id="${p.date}" style="--c:var(--pop5)">📖 Voir la page</button></div>
+       ${uiRows([uiRow("date", "Changer le jour", `<input type="date" name="date" value="${esc(p.date)}" max="${today()}" aria-label="Jour de l’image" />`)])}
+     </div>`,
+    {
+      submitLabel: "Enregistrer",
+      sync: (form) => uiSum(form, "date", fmtLong(form.date.value || p.date).replace(/^\S+ /, "")),
+      submit: (f) => put("photos", { ...p, caption: f.caption.trim() || undefined, fav: f.fav ? true : undefined, noGift: f.gift ? undefined : true, date: f.date && f.date <= today() ? f.date : p.date }),
+      del: () => remove("photos", p.id),
+    },
+  );
+}
+/** Souvenir surprise de l'accueil : une image (ou une page) d'un autre jour, à ouvrir comme un cadeau. */
+function giftHtml() {
+  const t = today();
+  const photos = coll("photos").filter((p) => p.date < t && !p.noGift);
+  const pages = coll("journal").filter((j) => j.date < t && j.text?.trim());
+  const days = [...new Set([...photos.map((p) => p.date), ...pages.map((j) => j.date)])].sort();
+  if (!days.length) return "";
+  const yearAgo = `${Number(t.slice(0, 4)) - 1}${t.slice(4)}`;
+  const seed = [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const d = days.includes(yearAgo) ? yearAgo : days[seed % days.length];
+  const ph = photos.filter((p) => p.date === d);
+  const pic = ph.length ? ph[(seed >>> 3) % ph.length] : null;
+  const page = pages.find((j) => j.date === d);
+  const opened = lsGet("bujo-poche-gift") === t;
+  const label = d === yearAgo ? "Il y a un an" : "Un souvenir";
+  if (!opened) return `<button class="gift-box" data-act="opengift"><span class="gift-ic">🎁</span><span><b>${label}</b><small>Un souvenir t’attend · touche pour ouvrir</small></span></button>`;
+  const u = pic ? phUrl(pic.src) : "";
+  return `<button class="gift-open ${u ? "pic" : ""}" data-act="${pic ? "photo" : "phpage"}" data-id="${pic ? pic.id : d}" ${u ? `style="background-image:linear-gradient(180deg,transparent 40%,rgba(0,0,0,.6)),url(${u})"` : ""}>
+      <span class="gift-lab">🎁 ${label}</span>
+      <span class="gift-bot"><b>${esc(pic?.caption || (page ? page.text.replace(/<[^>]+>|[*#=_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) : ""))}</b><small>${esc(fmtLong(d))}</small></span>
+    </button>`;
+}
 async function photoToBoard(p, file) {
   // Lu en data URL (la page n'autorise que « data: » pour les images).
   const url = await new Promise((res) => {
@@ -2849,6 +2978,7 @@ function consumedSheet() {
     `<div class="evf">
        ${uiTiles("list", lists.map((l, n) => [l.id, esc(l.icon || "✨"), esc(l.name), pop((n % 6) + 1)]), first.id, "scroll")}
        <input class="ev-title" name="text" list="consumed-opts" required placeholder="Titre, ou un lien YouTube" aria-label="Titre" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
+       <label class="ev-check" data-bk style="display:none"><input type="checkbox" name="bsearch" checked /><span>🔎 Retrouver la fiche (affiche, année) dans <b data-bkname>Bingers</b></span></label>
        <div><p class="ev-lbl">Quand</p>${uiChips("day", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"], ["other", "📅 Autre"]], t)}
          <input class="ev-other" type="date" name="dayother" max="${t}" value="${addDays(t, -3)}" aria-label="Autre jour" style="display:none" /></div>
        ${uiStars(0)}
@@ -2862,6 +2992,11 @@ function consumedSheet() {
         if (ch?.name === "day" && d === "other") setTimeout(() => form.dayother.showPicker?.(), 0);
         const day = d === "other" ? form.dayother.value || t : d;
         const l = find("lists", uiVal(form, "list"));
+        const txt = form.text.value.trim();
+        const known = l && coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(txt));
+        const bk = form.querySelector("[data-bk]");
+        uiShow(bk, !!(l && SEARCHABLE[l.source] && txt && !VIDEO_LINK.test(txt) && !known?.image && !known?.bingers));
+        if (l && SEARCHABLE[l.source]) form.querySelector("[data-bkname]").textContent = SEARCHABLE[l.source];
         uiSum(form, "min", form.min.value ? minLabel(Number(form.min.value)) : "facultatif");
         uiSay(form, `Ajouter · ${(l ? finalOf(l) : "vu").toLowerCase()} ${dayLong(day)}`);
       },
@@ -2877,9 +3012,15 @@ function consumedSheet() {
         const rating = Number(f.rating) || undefined;
         const it = coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(text));
         const p = { status: finalOf(l), doneAt: d, ...(minutes ? { minutes } : {}), ...(rating ? { rating } : {}) };
+        const itemId = it?.id ?? uid();
         if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === t ? it.prevStatus : it.status ?? "" });
-        else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
+        else put("listItems", { id: itemId, listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
         logConsumed(l, text, { ...(it ?? {}), minutes: minutes ?? it?.minutes }, d);
+        // Retrouver la fiche (affiche, année…) : l'ordinateur cherche, puis on choisit sur l'accueil.
+        if (f.bsearch && SEARCHABLE[l.source] && !isLink && !it?.image && !it?.bingers) {
+          const aid = uid();
+          put("deck", { id: aid, key: `ask:${aid}`, source: l.source, title: text, reason: "recherche", state: "ask", seenItem: itemId, createdAt: Date.now() });
+        }
         vibrate();
         const when = dayLong(d);
         toast(isLink ? `▶️ Vidéo ajoutée (${when}) : l’ordinateur trouvera son titre et sa durée` : `✓ « ${text} » : ${finalOf(l).toLowerCase()} ${when}`);
@@ -2887,13 +3028,31 @@ function consumedSheet() {
     },
   );
 }
+/** « Laquelle ? » : les fiches trouvées pour ce que j'ai noté vu / lu. */
+function seenAsksHtml() {
+  return seenAsks()
+    .map((a) => {
+      const it = find("listItems", a.seenItem);
+      const res = resultsOf(a.id);
+      const head = `<div class="sa-head"><b>« ${esc(it.text)} »</b><button class="x" data-act="dropask" data-id="${a.id}" aria-label="Ne pas chercher la fiche">✕</button></div>`;
+      if (a.state === "ask") return `<div class="sa">${head}<p class="muted small">⏳ L’ordinateur cherche la fiche dans ${SEARCHABLE[a.source] ?? "Bingers"}… (Bujo doit être ouvert sur l’ordinateur)</p></div>`;
+      if (!res.length) return `<div class="sa">${head}<p class="muted small">${esc(a.note || "Rien trouvé.")}</p></div>`;
+      return `<div class="sa">${head}<p class="muted small">Laquelle est la bonne ?</p><div class="sa-res">${res
+        .map((c) => {
+          const img = image(c.image);
+          return `<button class="sa-pick" data-act="pickseen" data-id="${c.id}">${img ? `<img src="${img}" alt="" loading="lazy" />` : `<span class="sa-ph">${a.source === "livre" ? "📚" : a.source === "serie" ? "📺" : "🎬"}</span>`}<b>${esc(c.title)}</b>${c.meta ? `<small>${esc(c.meta)}</small>` : ""}</button>`;
+        })
+        .join("")}</div></div>`;
+    })
+    .join("");
+}
 function consumedHtml() {
   const t = today();
   const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
   const done = coll("listItems").filter((i) => i.doneAt === t && lists.has(i.listId));
   return section(
     "Aujourd’hui j’ai vu / lu",
-    `${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, une vidéo, un livre…</button>`,
+    `${seenAsksHtml()}${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, une vidéo, un livre…</button>`,
     "c6",
   );
 }
@@ -3027,6 +3186,18 @@ function viewYear() {
     body: `
       <div class="daynav"><button data-act="ryear" data-id="-1" aria-label="Année précédente">‹</button><span><b>${y}</b>${y !== today().slice(0, 4) ? `<button class="link" data-act="ryear" data-id="0">cette année</button>` : ""}</span><button data-act="ryear" data-id="1" aria-label="Année suivante">›</button></div>
       <div class="mm-kpis"><span><b>${all.length ? MOODS[Math.round(avg) - 1] : "–"}</b>humeur moyenne</span><span><b>${pages}</b>page${pages > 1 ? "s" : ""} écrite${pages > 1 ? "s" : ""}</span><span><b>${todosDone}</b>tâche${todosDone > 1 ? "s" : ""} faite${todosDone > 1 ? "s" : ""}</span></div>
+      ${(() => {
+        const ps = coll("photos").filter((p) => inY(p.date));
+        if (!ps.length) return "";
+        const cells = MONTHS_SHORT_FR.map((mn, i) => {
+          const mm = `${y}-${String(i + 1).padStart(2, "0")}`;
+          const of = ps.filter((p) => p.date.startsWith(mm));
+          const best = of.find((p) => p.fav) ?? of[Math.floor(of.length / 2)];
+          const u = best ? phUrl(best.src) : "";
+          return `<button class="phy ${best ? "" : "none"}" ${best ? `data-act="yearmonth" data-id="${mm}"` : "disabled"}>${u ? `<img src="${u}" alt="" loading="lazy" />` : ""}<i>${mn}</i>${of.length ? `<b>${of.length}</b>` : ""}</button>`;
+        }).join("");
+        return section(`🖼️ ${y} en images <small>${ps.length} · ${new Set(ps.map((p) => p.date)).size} jours</small>`, `<div class="phyg">${cells}</div>`, "c5");
+      })()}
       ${section("Humeur, mois par mois", `<div class="my-moods">${moodRow}</div><p class="fine center">Touche un mois pour voir son bilan.</p>`, "c2")}
       ${marks ? section("États du jour", marks, "c6") : ""}
       ${screenStatsHtml(inY, "cette année")}
@@ -3079,6 +3250,12 @@ function viewMonth() {
     body: `
       <div class="daynav"><button data-act="rmonth" data-id="-1" aria-label="Mois précédent">‹</button><span><b>${MONTHS[mo - 1]} ${y}</b>${m !== today().slice(0, 7) ? `<button class="link" data-act="rmonth" data-id="0">ce mois-ci</button>` : ""}</span><button data-act="rmonth" data-id="1" aria-label="Mois suivant">›</button></div>
       <div class="mm-kpis"><span><b>${moods.length ? MOODS[Math.round(avg) - 1] : "–"}</b>humeur moyenne</span><span><b>${pages}</b>page${pages > 1 ? "s" : ""} écrite${pages > 1 ? "s" : ""}</span><span><b>${todosDone}</b>tâche${todosDone > 1 ? "s" : ""} faite${todosDone > 1 ? "s" : ""}</span></div>
+      ${(() => {
+        const ps = allPhotos().filter((p) => inM(p.date)).reverse();
+        if (!ps.length) return "";
+        const nd = new Set(ps.map((p) => p.date)).size;
+        return section(`🖼️ Mes images <small>${ps.length} · ${nd} jour${nd > 1 ? "s" : ""}</small>`, `<div class="phmo">${ps.slice(0, 24).map((p, i) => photoCell(p, p.fav || i === 0 ? "big" : "")).join("")}</div>`, "c5");
+      })()}
       ${section("Humeur", `<div class="mm-cal">${cells}</div>`, "c2")}
       ${marks ? section("États du jour", marks, "c6") : ""}
       ${screenStatsHtml(inM, "ce mois-ci")}
@@ -3202,6 +3379,15 @@ const minLabel = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 
 const hourLabel = (h) => h.replace(":", " h ").replace(/ 00$/, "").replace(/^0/, "");
 $sheet.addEventListener("change", (e) => {
   if (sheetSync && e.target.closest?.("form")) sheetSync(e.target.closest("form"), e.target);
+});
+$sheet.addEventListener("change", (e) => {
+  if (e.target.dataset?.act !== "dayphotos") return;
+  const day = e.target.dataset.day;
+  void addDayPhotos(e.target.files, day).then(() => {
+    const strip = $sheet.querySelector(".phs");
+    if (strip) strip.outerHTML = photoStripHtml(day);
+  });
+  e.target.value = "";
 });
 $sheet.addEventListener("input", (e) => {
   if (sheetSync && e.target.matches?.('input:not([type="radio"]):not([type="checkbox"]), textarea')) sheetSync(e.target.closest("form"), e.target);
@@ -3399,6 +3585,7 @@ function entrySheet(j) {
        <div class="jw-tools">${[["**", "<b>B</b>", "Gras"], ["*", "<i>I</i>", "Italique"], ["==", '<span class="jw-hl">surligner</span>', "Surligner"], ["# ", "Titre", "Titre"], ["- ", "• liste", "Liste"]]
          .map(([k, lb, t]) => `<button type="button" data-jw="${esc(k)}" aria-label="${t}">${lb}</button>`)
          .join("")}${PASTE_BTN('textarea[name="text"]')}</div>
+       ${isNew ? "" : photoStripHtml(j.date)}
        ${(j.boxes ?? []).map((b, i) => fld(`Zone de texte ${i + 1}`, `<textarea name="box-${esc(b.id)}" rows="3" class="paper">${esc(b.text)}</textarea>`)).join("")}
        <details class="jw-more"><summary>Papier et encre</summary>
          ${fld("Papier", radios("paper", [["lignes", "Lignes"], ["carreaux", "Carreaux"], ["points", "Pointillés"], ["uni", "Uni"], ["kraft", "Kraft"], ["rose", "Rose"]], j.paper ?? "lignes"))}
@@ -3567,6 +3754,11 @@ $sheet.addEventListener("click", (e) => {
     return quickAddGo(el.dataset.k);
   }
   if (el.dataset.act2 === "mgo") return menuGo(Number(el.dataset.i));
+  if (el.dataset.act2 === "phpage") {
+    sheetPushed = false;
+    closeSheet(true);
+    return go({ tab: "plus", more: "journal", jtab: "journal" }, { replace: true });
+  }
   if (el.dataset.act2 === "seennow" || el.dataset.act2 === "maintnow") {
     const form = el.closest("form");
     if (el.dataset.act2 === "seennow") {
@@ -3989,6 +4181,28 @@ $app.addEventListener("click", (e) => {
       remove("deck", ids);
       return render();
     }
+    case "photo":
+      return photoSheet(find("photos", id));
+    case "phfav":
+      N.phfav = id === "1";
+      return render();
+    case "opengift":
+      lsSet("bujo-poche-gift", today());
+      vibrate();
+      return render();
+    case "phpage":
+      return go({ tab: "plus", more: "journal", jtab: "journal" });
+    case "pickseen": {
+      const c = find("deck", id);
+      const a = c && find("deck", c.ask);
+      const it = a && find("listItems", a.seenItem);
+      if (!c || !it) return;
+      patch("listItems", it.id, { text: c.title, meta: c.meta ?? it.meta, ref: c.ref ?? it.ref, bingers: c.bingers ?? it.bingers, image: c.image ?? it.image });
+      remove("deck", [a.id, ...resultsOf(a.id).map((x) => x.id)]);
+      vibrate();
+      toast(`✓ Fiche ajoutée : ${c.title}`);
+      return render();
+    }
     case "pickres": {
       const c = find("deck", id);
       const l = c && targetList(c.source);
@@ -4089,6 +4303,11 @@ $app.addEventListener("input", (e) => {
   }
 });
 $app.addEventListener("change", (e) => {
+  if (e.target.dataset.act === "dayphotos") {
+    void addDayPhotos(e.target.files, e.target.dataset.day);
+    e.target.value = "";
+    return;
+  }
   if (e.target.dataset.act === "addphoto") {
     const p = find("projects", N.project);
     const f = e.target.files?.[0];
