@@ -868,33 +868,133 @@ function quickAddGo(k) {
   if (k === "page") return entrySheet();
   if (k === "liste") return listPickSheet();
 }
+/** « dentiste samedi 14h », « pain demain » : le jour et l'heure trouvés dans une phrase. */
+function parsePhrase(raw) {
+  const t = today();
+  let txt = ` ${String(raw ?? "").trim()} `;
+  let day = null;
+  let time = null;
+  const mt = txt.match(/\s(?:à\s*|a\s+)?(\d{1,2})\s*(?:h|:)\s*(\d{2})?(?=[\s,.!])/i);
+  if (mt && Number(mt[1]) < 24) {
+    time = `${mt[1].padStart(2, "0")}:${mt[2] ?? "00"}`;
+    txt = txt.replace(mt[0], " ");
+  }
+  for (const [w, n] of [["après-demain", 2], ["apres-demain", 2], ["aujourd['’]hui", 0], ["ce soir", 0], ["demain", 1]]) {
+    const re = new RegExp(`\\s${w}(?=[\\s,.!])`, "i");
+    if (re.test(txt)) {
+      day = addDays(t, n);
+      txt = txt.replace(re, " ");
+      if (w === "ce soir" && !time) time = "19:00";
+      break;
+    }
+  }
+  if (!day) {
+    const wd = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+    for (let i = 0; i < 7; i++) {
+      const re = new RegExp(`\\s(?:ce\\s+|le\\s+)?${wd[i]}(?:\\s+prochain)?(?=[\\s,.!])`, "i");
+      if (re.test(txt)) {
+        let d = addDays(t, 1);
+        while (dateOf(d).getDay() !== i) d = addDays(d, 1);
+        day = d;
+        txt = txt.replace(re, " ");
+        break;
+      }
+    }
+  }
+  if (!day) {
+    const md = txt.match(/\s(?:le\s+)?(\d{1,2})[/.](\d{1,2})(?=[\s,.!])/i);
+    const dm = txt.match(/\sle\s+(\d{1,2})(?=[\s,.!])/i);
+    if (md) {
+      let d = `${t.slice(0, 4)}-${md[2].padStart(2, "0")}-${md[1].padStart(2, "0")}`;
+      if (d < t) d = `${Number(t.slice(0, 4)) + 1}${d.slice(4)}`;
+      if (!Number.isNaN(dateOf(d).getTime())) (day = d), (txt = txt.replace(md[0], " "));
+    } else if (dm && Number(dm[1]) >= 1 && Number(dm[1]) <= 31) {
+      let d = `${t.slice(0, 7)}-${dm[1].padStart(2, "0")}`;
+      if (d < t) d = addMonths(`${t.slice(0, 7)}-01`, 1).slice(0, 7) + `-${dm[1].padStart(2, "0")}`;
+      day = d;
+      txt = txt.replace(dm[0], " ");
+    }
+  }
+  const title = txt.replace(/\s+/g, " ").trim().replace(/^(à|a|le)\s+/i, "");
+  return { title: title ? title[0].toUpperCase() + title.slice(1) : "", day, time };
+}
+const phraseLabel = (p) => (p.time ? `📅 Rendez-vous · ${dayLong(p.day ?? today())} à ${hourLabel(p.time)}` : `☐ Tâche · ${p.day ? dayLong(p.day) : "sans date"}`);
 function quickAddSheet() {
-  const b = (k, icon, label, sub) => `<button type="button" class="qa" data-act2="qa" data-k="${k}"><span class="qa-ic">${icon}</span><span><b>${label}</b><small>${sub}</small></span></button>`;
+  const tile = (k, icon, label, c) => `<button type="button" class="ev-tile qa-tile" data-act2="qa" data-k="${k}" style="--c:${pop(c)}"><span><i>${icon}</i>${label}</span></button>`;
   openSheet(
     "Ajouter",
-    `<div class="qa-grid">
-      ${b("tache", "☐", "Une tâche", "aujourd’hui, demain…")}
-      ${b("rdv", "📅", "Un rendez-vous", "ou un rappel")}
-      ${b("vu", "🎬", "J’ai vu / lu", "film, livre, série…")}
-      ${b("activite", "⏱️", "Une activité", "ma journée")}
-      ${b("page", "📖", "Une page", "journal")}
-      ${b("liste", "🛒", "Dans une liste", "courses…")}
-    </div>`,
-  );
-}
-function newTodoSheet(day) {
-  const t = today();
-  openSheet(
-    "Nouvelle tâche",
-    `${fld("Quoi ?", `<input name="text" required autofocus placeholder="ex. Appeler la banque" />`)}
-     ${fld("Quand", radios("when", [["today", "Aujourd’hui"], ["tomorrow", "Demain"], ["", "Sans date"], ["date", "Autre jour"]], day && day !== t ? "date" : "today"))}
-     ${fld("Autre jour", `<input type="date" name="day" value="${esc(day ?? "")}" />`)}`,
+    `<input class="ev-title" name="phrase" placeholder="Écris : dentiste samedi 14h" autocomplete="off" enterkeyhint="done" aria-label="Écrire ce qu’il faut ajouter" />
+     <p class="qa-sug" data-sum="phrase" hidden></p>
+     <p class="ev-lbl">Ou choisis</p>
+     <div class="ev-tiles qa-tiles">
+      ${tile("tache", "☐", "Tâche", 3)}${tile("rdv", "📅", "Rendez-vous", 2)}${tile("vu", "🎬", "J’ai vu / lu", 1)}
+      ${tile("activite", "⏱️", "Activité", 4)}${tile("page", "📖", "Page", 5)}${tile("liste", "🛒", "Liste", 6)}
+     </div>`,
     {
       submitLabel: "Ajouter",
+      sync: (form) => {
+        const p = parsePhrase(form.phrase.value);
+        const sug = form.querySelector(".qa-sug");
+        sug.hidden = !p.title;
+        sug.textContent = p.title ? `${phraseLabel(p)} : « ${p.title} »` : "";
+        uiShow(form.querySelector(".sheet-actions button.primary"), !!p.title);
+        uiSay(form, p.time ? `Ajouter le rendez-vous` : `Ajouter la tâche`);
+      },
+      submit: (f) => {
+        const p = parsePhrase(f.phrase);
+        if (!p.title) return false;
+        if (p.time) put("events", { id: uid(), title: p.title, kind: "rdv", date: p.day ?? today(), start: p.time, repeat: "none", pop: 2 });
+        else put("todos", { id: uid(), text: p.title, done: false, ...(p.day ? { day: p.day } : {}) });
+        vibrate();
+        toast(`✓ ${phraseLabel(p)}`);
+      },
+    },
+  );
+}
+/** Le samedi qui vient (ou aujourd'hui, le week-end). */
+const weekendDay = () => {
+  const t = today();
+  const w = dateOf(t).getDay();
+  return w === 6 || w === 0 ? t : addDays(t, 6 - w);
+};
+function newTodoSheet(day) {
+  const t = today();
+  const opts = [[t, "Aujourd’hui"], [addDays(t, 1), "Demain"], ...(weekendDay() !== t && weekendDay() !== addDays(t, 1) ? [[weekendDay(), "Ce week-end"]] : []), ["", "Sans date"]];
+  const has = day == null || opts.some(([v]) => v === day);
+  const cur = day == null ? t : has ? day : "other";
+  const tg = tags();
+  openSheet(
+    "Nouvelle tâche",
+    `<div class="evf">
+       <input class="ev-title" name="text" required autofocus placeholder="Quoi ? ex. Appeler la banque" aria-label="Tâche" />
+       <div><p class="ev-lbl">Quand</p>${uiChips("when", [...opts, ["other", "📅 Autre"]], cur)}
+         <input class="ev-other" type="date" name="day" value="${esc(day && !has ? day : t)}" aria-label="Autre jour" style="display:none" /></div>
+       <div class="td-hour"><p class="ev-lbl">Heure (avec un rappel)</p>${uiChips("hour", [["", "Pas d’heure"], ...["09:00", "12:00", "14:00", "18:00"].map((h) => [h, hourLabel(h)]), ["other", "⏱"]], "")}
+         <input class="ev-other" type="time" name="hourother" aria-label="Heure" style="display:none" /></div>
+       ${tg.length ? uiRows([uiRow("tag", "Étiquette", uiChips("tag", [["", "Aucune"], ...tg.map((x) => [x.key, `${x.icon} ${esc(x.label)}`])], ""))]) : ""}
+     </div>`,
+    {
+      submitLabel: "Ajouter",
+      sync: (form, ch) => {
+        const w = uiVal(form, "when");
+        const h = uiVal(form, "hour");
+        uiShow(form.day, w === "other");
+        uiShow(form.hourother, h === "other");
+        uiShow(form.querySelector(".td-hour"), w !== "");
+        if (ch?.name === "when" && w === "other") setTimeout(() => form.day.showPicker?.(), 0);
+        if (ch?.name === "hour" && h === "other") setTimeout(() => form.hourother.showPicker?.(), 0);
+        const d = w === "other" ? form.day.value || t : w;
+        const hh = h === "other" ? form.hourother.value : h;
+        const tag = tg.find((x) => x.key === uiVal(form, "tag"));
+        uiSum(form, "tag", tag ? `${tag.icon} ${tag.label}` : "aucune");
+        uiSay(form, !d ? "Ajouter sans date" : `Ajouter pour ${dayLong(d)}${hh ? ` à ${hourLabel(hh)}` : ""}`);
+      },
       submit: (f) => {
         if (!f.text.trim()) return false;
-        const when = f.when === "today" ? t : f.when === "tomorrow" ? addDays(t, 1) : f.when === "date" ? f.day || t : undefined;
-        put("todos", { id: uid(), text: f.text.trim(), done: false, ...(when ? { day: when } : {}) });
+        const when = f.when === "other" ? f.day || t : f.when || undefined;
+        const hh = f.hour === "other" ? f.hourother : f.hour;
+        const pos = when && hh ? Number(hh.slice(0, 2)) * 60 + Number(hh.slice(3, 5)) : undefined;
+        put("todos", { id: uid(), text: f.text.trim(), done: false, ...(when ? { day: when } : {}), ...(pos != null ? { pos } : {}), ...(f.tag ? { tag: f.tag } : {}) });
         vibrate();
         toast(when && when !== t ? `☐ Tâche prévue ${relDays(when)}` : "☐ Tâche ajoutée");
       },
@@ -2611,29 +2711,47 @@ function cycleLine() {
 }
 function cycleSheet() {
   const c = myCycle();
-  const status = c.now
-    ? `🩸 Règles en cours · jour ${c.day}`
+  const t = today();
+  const len = c.cycleLen || CYCLE_DEFAULT.length;
+  const day = c.day || 0;
+  const R = 42;
+  const C = 2 * Math.PI * R;
+  const done = Math.min(1, day / len) * C;
+  const predFrom = Math.max(0, (len - (c.periodLen || 5)) / len) * C;
+  const centre = c.now
+    ? `<small>règles</small><b>jour ${c.day}</b>`
     : c.next
-      ? c.late
-        ? `En retard de ${c.late} jour${c.late > 1 ? "s" : ""} sur la date prévue`
-        : c.margin
-          ? `Prochaines règles entre le ${fmtLong(addDays(c.next, -c.margin))} et le ${fmtLong(addDays(c.next, c.margin))}`
-          : `Prochaines règles vers le ${fmtLong(c.next)}`
-      : "Note le premier jour de tes dernières règles pour commencer.";
+      ? `<small>jour</small><b>${day || "–"}</b><em>${c.late ? `en retard de ${c.late} j` : (() => {
+          const n = Math.round((dateOf(c.next) - dateOf(t)) / 864e5);
+          return n <= 0 ? "règles prévues aujourd’hui" : `règles dans ${n} jour${n > 1 ? "s" : ""}`;
+        })()}</em>`
+      : `<small>Mon cycle</small><em>note tes dernières règles</em>`;
   const recent = [...c.periods].reverse().slice(0, 4);
   openSheet(
-    "🌙 Mon cycle",
-    `<p class="cyc-status"><b>${esc(status)}</b>${c.day && !c.now ? `<br><span class="muted">jour ${c.day} du cycle</span>` : ""}</p>
-     <p class="fine">Cycle de ${c.cycleLen} jours, règles de ${c.periodLen} jours ${c.learned ? `(calculé avec ${c.learned} cycle${c.learned > 1 ? "s" : ""} noté${c.learned > 1 ? "s" : ""})` : "(réglage de l’ordinateur)"}.</p>
-     ${fld("Mes règles ont commencé le", `<input type="date" name="start" value="${today()}" max="${today()}" required />`)}
-     ${fld("Pendant (jours)", `<input type="number" name="len" min="1" max="10" inputmode="numeric" value="${c.periodLen}" />`)}
-     ${recent.length ? `<p class="fine">Dernières fois : ${recent.map((p) => `${new Date(p.start + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} (${p.len} j)`).join(" · ")}</p>` : ""}`,
+    "Mon cycle",
+    `<div class="evf">
+       <div class="ui-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${R}" class="rg-bg"/>${c.next || c.now ? `<circle cx="50" cy="50" r="${R}" class="rg-pred" stroke-dasharray="${C - predFrom} ${C}" stroke-dashoffset="${-predFrom}"/><circle cx="50" cy="50" r="${R}" class="rg-on" stroke-dasharray="${done} ${C}"/>` : ""}</svg><div class="rg-c">${centre}</div></div>
+       <div class="ui-stat"><div>${len} jours<small>mon cycle${c.learned ? " (calculé)" : ""}</small></div><div>${c.next ? fmtLong(c.next).replace(/^\S+ /, "") : "–"}<small>prochaines règles${c.margin ? ` (± ${c.margin} j)` : ""}</small></div></div>
+       <div><p class="ev-lbl">Mes règles ont commencé</p>${uiChips("startq", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"], ["other", "📅 Autre jour"]], t)}
+         <input class="ev-other" type="date" name="start" value="${addDays(t, -3)}" max="${t}" aria-label="Autre jour" style="display:none" /></div>
+       ${uiRows([uiRow("len", "Pendant", `<input type="number" name="len" min="1" max="10" inputmode="numeric" value="${c.periodLen}" aria-label="Nombre de jours" />`), recent.length ? uiRow("recent", "Dernières fois", `<p class="fine">${recent.map((p) => `${new Date(p.start + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} (${p.len} j)`).join(" · ")}</p>`) : ""])}
+     </div>`,
     {
-      submitLabel: "🩸 Noter",
+      submitLabel: "🩸 Mes règles ont commencé",
+      sync: (form, ch) => {
+        const q = uiVal(form, "startq");
+        uiShow(form.start, q === "other");
+        if (ch?.name === "startq" && q === "other") setTimeout(() => form.start.showPicker?.(), 0);
+        const d = q === "other" ? form.start.value || t : q;
+        uiSum(form, "len", `${Number(form.len.value) || c.periodLen} jours`);
+        uiSum(form, "recent", recent.length ? `${recent.length}` : "");
+        uiSay(form, `🩸 Noter · ${dayLong(d)}`);
+      },
       submit: (f) => {
-        const start = f.start && f.start <= today() ? f.start : today();
-        const len = Math.max(1, Math.min(10, Number(f.len) || c.periodLen || CYCLE_DEFAULT.period));
-        for (let i = 0; i < len; i++) {
+        const raw = f.startq === "other" ? f.start : f.startq;
+        const start = raw && raw <= t ? raw : t;
+        const n = Math.max(1, Math.min(10, Number(f.len) || c.periodLen || CYCLE_DEFAULT.period));
+        for (let i = 0; i < n; i++) {
           const d = addDays(start, i);
           const cur = coll("dayMarks").find((m) => m.date === d);
           if (cur) {
@@ -2724,30 +2842,46 @@ function consumedSheet() {
   if (!lists.length) return toast("Aucune galerie (Films, Livres…) pour l’instant.");
   const ids = new Set(lists.map((l) => l.id));
   const opts = [...new Set(coll("listItems").filter((i) => ids.has(i.listId) && !isFinished(find("lists", i.listId), i.status)).map((i) => i.text))].slice(0, 400);
+  const t = today();
+  const first = lists.find((l) => l.source === "film") ?? lists[0];
   openSheet(
-    "Aujourd’hui j’ai vu / lu…",
-    `${fld("Titre ou lien YouTube", `<input name="text" list="consumed-opts" required placeholder="Choisir, écrire, ou coller un lien YouTube" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>`)}
-     ${fld("Dans", radios("list", lists.map((l) => [l.id, `${esc(l.icon)} ${esc(l.name)}`]), lists[0].id))}
-     ${fld("Quand", radios("day", [[today(), "Aujourd’hui"], [addDays(today(), -1), "Hier"], [addDays(today(), -2), "Avant-hier"]], today()))}
-     ${fld("Durée (min, si tu la connais)", `<input name="min" type="number" inputmode="numeric" min="1" max="600" placeholder="les vidéos YouTube la trouvent toutes seules" />`)}
-     <p class="fine">Un lien YouTube va dans « Vidéos » : Bujo sur l’ordinateur retrouve son titre et sa durée, puis l’ajoute à la journée.</p>`,
+    "J’ai vu / lu",
+    `<div class="evf">
+       ${uiTiles("list", lists.map((l, n) => [l.id, esc(l.icon || "✨"), esc(l.name), pop((n % 6) + 1)]), first.id, "scroll")}
+       <input class="ev-title" name="text" list="consumed-opts" required placeholder="Titre, ou un lien YouTube" aria-label="Titre" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
+       <div><p class="ev-lbl">Quand</p>${uiChips("day", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"], ["other", "📅 Autre"]], t)}
+         <input class="ev-other" type="date" name="dayother" max="${t}" value="${addDays(t, -3)}" aria-label="Autre jour" style="display:none" /></div>
+       ${uiStars(0)}
+       ${uiRows([uiRow("min", "Durée", `<input name="min" type="number" inputmode="numeric" min="1" max="600" placeholder="en minutes (les vidéos YouTube la trouvent toutes seules)" />`)])}
+     </div>`,
     {
-      submitLabel: "✓ Ajouter",
+      submitLabel: "Ajouter",
+      sync: (form, ch) => {
+        const d = uiVal(form, "day");
+        uiShow(form.dayother, d === "other");
+        if (ch?.name === "day" && d === "other") setTimeout(() => form.dayother.showPicker?.(), 0);
+        const day = d === "other" ? form.dayother.value || t : d;
+        const l = find("lists", uiVal(form, "list"));
+        uiSum(form, "min", form.min.value ? minLabel(Number(form.min.value)) : "facultatif");
+        uiSay(form, `Ajouter · ${(l ? finalOf(l) : "vu").toLowerCase()} ${dayLong(day)}`);
+      },
       submit: (f) => {
         const text = f.text.trim();
         const isLink = VIDEO_LINK.test(text);
         // Un lien vidéo va toujours dans la liste des vidéos (si elle existe).
         const l = (isLink && lists.find((x) => x.source === "video")) || find("lists", f.list);
         if (!l || !text) return false;
-        const d = f.day && f.day <= today() ? f.day : today();
+        const day = f.day === "other" ? f.dayother : f.day;
+        const d = day && day <= t ? day : t;
         const minutes = Number(f.min) || undefined;
+        const rating = Number(f.rating) || undefined;
         const it = coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(text));
-        const p = { status: finalOf(l), doneAt: d, ...(minutes ? { minutes } : {}) };
-        if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === today() ? it.prevStatus : it.status ?? "" });
+        const p = { status: finalOf(l), doneAt: d, ...(minutes ? { minutes } : {}), ...(rating ? { rating } : {}) };
+        if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === t ? it.prevStatus : it.status ?? "" });
         else put("listItems", { id: uid(), listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
         logConsumed(l, text, { ...(it ?? {}), minutes: minutes ?? it?.minutes }, d);
         vibrate();
-        const when = d === today() ? "aujourd’hui" : d === addDays(today(), -1) ? "hier" : "avant-hier";
+        const when = dayLong(d);
         toast(isLink ? `▶️ Vidéo ajoutée (${when}) : l’ordinateur trouvera son titre et sa durée` : `✓ « ${text} » : ${finalOf(l).toLowerCase()} ${when}`);
       },
     },
@@ -2956,7 +3090,8 @@ function viewMonth() {
 // ---------- Fenêtres (en bas de l'écran) ----------
 let sheetSubmit = null;
 let sheetDelete = null;
-function openSheet(title, body, { submit, del, submitLabel = "Enregistrer" } = {}) {
+function openSheet(title, body, { submit, del, submitLabel = "Enregistrer", sync } = {}) {
+  sheetSync = sync ?? null;
   sheetSubmit = submit;
   sheetDelete = del;
   if (!sheetPushed) {
@@ -2977,13 +3112,14 @@ function openSheet(title, body, { submit, del, submitLabel = "Enregistrer" } = {
     </form>`;
   $sheet.hidden = false;
   document.body.classList.add("sheet-open");
+  if (sheetSync) sheetSync($sheet.querySelector("form"));
   setTimeout(() => $sheet.querySelector("[autofocus]")?.focus(), 60);
 }
 function closeSheet(fromPop = false) {
   $sheet.hidden = true;
   $sheet.innerHTML = "";
   document.body.classList.remove("sheet-open");
-  sheetSubmit = sheetDelete = null;
+  sheetSubmit = sheetDelete = sheetSync = null;
   // Fermée par un bouton : on retire son entrée d'historique (sauf si une autre fenêtre s'ouvre juste après).
   if (!fromPop && sheetPushed)
     setTimeout(() => {
@@ -3042,6 +3178,34 @@ $sheet.addEventListener("submit", (e) => {
   const fd = Object.fromEntries(new FormData(e.target));
   if (sheetSubmit?.(fd) !== false) closeSheet();
 });
+// ---------- Style commun des fenêtres : tuiles, pastilles, lignes repliées, bouton qui dit ce qui va se passer ----------
+let sheetSync = null;
+const uiTiles = (name, opts, cur, cls = "") =>
+  `<div class="ev-tiles ${cls}">${opts.map(([v, ic, label, c]) => `<label class="ev-tile" style="--c:${c}"><input type="radio" name="${name}" value="${esc(v)}" ${String(cur) === String(v) ? "checked" : ""} /><span><i>${ic}</i>${label}</span></label>`).join("")}</div>`;
+const uiChips = (name, opts, cur) =>
+  `<div class="ev-chips">${opts.map(([v, label, c]) => `<label class="evc ${c ? "col" : ""}" ${c ? `style="--c:${c}"` : ""}><input type="radio" name="${name}" value="${esc(v)}" ${String(cur) === String(v) ? "checked" : ""} /><span>${label}</span></label>`).join("")}</div>`;
+const uiRow = (k, label, body) => `<details class="ev-row"><summary>${label}<span class="ev-sum" data-sum="${k}"></span></summary><div class="ev-rbody">${body}</div></details>`;
+const uiRows = (rows) => `<div class="ev-rows">${rows.filter(Boolean).join("")}</div>`;
+const uiVal = (form, n) => form.querySelector(`[name="${n}"]:checked`)?.value ?? form.querySelector(`[name="${n}"]`)?.value ?? "";
+const uiSum = (form, k, txt) => {
+  const el = form.querySelector(`[data-sum="${k}"]`);
+  if (el) el.textContent = txt;
+};
+const uiSay = (form, txt) => {
+  const b = form.querySelector(".sheet-actions button.primary");
+  if (b) b.textContent = txt;
+};
+const uiShow = (el, on) => el && (el.style.display = on ? "" : "none");
+const uiStars = (cur) =>
+  `<div class="ui-stars" role="radiogroup" aria-label="Ma note">${[5, 4, 3, 2, 1].map((n) => `<input type="radio" id="st-${n}" name="rating" value="${n}" ${Number(cur) === n ? "checked" : ""} /><label for="st-${n}" aria-label="${n} étoile${n > 1 ? "s" : ""}">★</label>`).join("")}<input type="radio" name="rating" value="0" ${!cur ? "checked" : ""} hidden /></div>`;
+const minLabel = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}`);
+const hourLabel = (h) => h.replace(":", " h ").replace(/ 00$/, "").replace(/^0/, "");
+$sheet.addEventListener("change", (e) => {
+  if (sheetSync && e.target.closest?.("form")) sheetSync(e.target.closest("form"), e.target);
+});
+$sheet.addEventListener("input", (e) => {
+  if (sheetSync && e.target.matches?.('input:not([type="radio"]):not([type="checkbox"]), textarea')) sheetSync(e.target.closest("form"), e.target);
+});
 // Un groupe de boutons n'est pas dans un <label> : sinon un toucher dans le vide cocherait le premier.
 const fld = (label, input) => (input.includes('class="radios') ? `<div class="f"><span>${label}</span>${input}</div>` : `<label class="f"><span>${label}</span>${input}</label>`);
 const radios = (name, opts, cur, cls = "") =>
@@ -3075,6 +3239,8 @@ const dayLong = (d) => {
   const t = today();
   if (d === t) return "aujourd’hui";
   if (d === addDays(t, 1)) return "demain";
+  if (d === addDays(t, -1)) return "hier";
+  if (d === addDays(t, -2)) return "avant-hier";
   return fmtDay(d).toLowerCase();
 };
 function eventSheet(ev) {
@@ -3189,15 +3355,29 @@ $sheet.addEventListener("input", (e) => {
 function logSheet(log, date) {
   const isNew = !log;
   log = log ?? { id: uid(), date, tag: tags()[0]?.key ?? "autre", minutes: 30, text: "" };
-  const mins = [15, 30, 45, 60, 90, 120, 180, 240];
+  const mins = [15, 30, 45, 60, 90, 120];
+  const custom = !mins.includes(log.minutes);
   openSheet(
     isNew ? "Noter une activité" : "Activité",
-    `${radios("tag", tags().map((t) => [t.key, `${t.icon} ${esc(t.label)}`, `--c:${pop(t.pop)}`]), log.tag, "tags")}
-     ${fld("Durée", radios("minutes", mins.map((m) => [m, fmtMin(m)]), mins.includes(log.minutes) ? log.minutes : "", "mins") + `<input type="number" name="custom" inputmode="numeric" min="1" placeholder="ou en minutes" value="${mins.includes(log.minutes) ? "" : log.minutes}" />`)}
-     ${fld("Quoi ? (facultatif)", `<input name="text" value="${esc(log.text)}" placeholder="ex. ménage, balade, sieste…" />`)}`,
+    `<div class="evf">
+       ${uiTiles("tag", tags().map((x) => [x.key, x.icon, esc(x.label), pop(x.pop)]), log.tag, "compact")}
+       <div><p class="ev-lbl">Combien de temps</p>${uiChips("minutes", [...mins.map((m) => [m, minLabel(m)]), ["other", "⏱ Autre"]], custom ? "other" : log.minutes)}
+         <input class="ev-other" type="number" name="custom" inputmode="numeric" min="1" placeholder="en minutes" value="${custom ? log.minutes : ""}" aria-label="Durée en minutes" style="display:none" /></div>
+       <input name="text" value="${esc(log.text)}" placeholder="Quoi ? (facultatif) ex. ménage, balade…" aria-label="Quoi" />
+     </div>`,
     {
+      submitLabel: isNew ? "Noter" : "Enregistrer",
+      sync: (form, ch) => {
+        const m = uiVal(form, "minutes");
+        uiShow(form.custom, m === "other");
+        if (ch?.name === "minutes" && m === "other") setTimeout(() => form.custom.focus(), 0);
+        const n = m === "other" ? Number(form.custom.value) || 0 : Number(m);
+        const tg = tagOf(uiVal(form, "tag") || log.tag);
+        const what = form.text.value.trim() || tg.label.toLowerCase();
+        uiSay(form, isNew ? (n ? `Noter ${minLabel(n)} · ${what}` : "Choisis une durée") : "Enregistrer");
+      },
       submit: (f) => {
-        const minutes = Number(f.custom) || Number(f.minutes) || 0;
+        const minutes = f.minutes === "other" ? Number(f.custom) || 0 : Number(f.minutes) || 0;
         if (!minutes) return alert("Choisissez une durée."), false;
         put("dayLogs", { ...log, tag: f.tag || log.tag, minutes, text: f.text.trim() || (f.tag === "repos" ? "Pause" : tagOf(f.tag || log.tag).label) });
       },
@@ -3241,18 +3421,34 @@ function galleryItemSheet(list, it) {
   it = it ?? { id: uid(), listId: list.id, text: "", status: N.gfilter[list.id] || st[0], order: Date.now() };
   const src = image(it.image);
   const link = it.link || it.ref;
+  const fin = finalOf(list);
+  const stColor = (s2, n) => (isFinished(list, s2) ? "var(--pop3)" : n === 0 ? "var(--pop2)" : /abandon|pas aim|arr[eê]t/i.test(s2) ? "var(--pop1)" : "var(--pop4)");
   openSheet(
-    isNew ? "Ajouter" : esc(it.text),
-    `${src ? `<img class="sheet-img" src="${src}" alt="" />` : ""}
-     ${fld("Titre", `<input name="text" value="${esc(it.text)}" required ${isNew ? "autofocus" : ""} />`)}
-     ${fld("Détail (auteur·rice, artiste, année…)", `<input name="meta" value="${esc(it.meta ?? "")}" />`)}
-     ${radios("status", st.map((s) => [s, esc(s)]), it.status || st[0])}
-     ${list.source === "film" || list.source === "video" ? `<div class="seen-fields">${fld(`${finalOf(list)} le`, `<input name="seenOn" type="date" max="${today()}" value="${esc(it.doneAt ?? today())}" />`)}${fld("Durée (min)", `<input name="min" type="number" inputmode="numeric" min="1" max="600" value="${it.minutes ?? ""}" placeholder="${list.source === "video" ? "trouvée toute seule" : "1 h 50 par défaut"}" />`)}</div><p class="fine">Date et durée comptent quand le statut est « ${esc(finalOf(list))} ».</p>` : ""}
+    isNew ? "Ajouter" : "",
+    `<div class="evf gi">
+     ${src || !isNew ? `<div class="ui-hero" ${src ? `style="background-image:linear-gradient(180deg,transparent 35%,var(--surface)),url(${src})"` : ""}><div><b>${esc(it.text)}</b>${it.meta ? `<small>${esc(it.meta)}</small>` : ""}</div></div>` : ""}
+     ${isNew ? `<input class="ev-title" name="text" value="${esc(it.text)}" required autofocus placeholder="Titre" aria-label="Titre" />` : ""}
+     ${uiChips("status", st.map((s2, n) => [s2, esc(s2), stColor(s2, n)]), it.status || st[0])}
+     ${!isFinished(list, it.status) && !isNew ? `<button type="button" class="ui-big" data-act2="seennow" data-fin="${esc(fin)}" style="--c:var(--pop3)">✓ ${esc(fin)} aujourd’hui</button>` : ""}
      <div class="react">${[["fav", "★", "Favori"], ["like", "♥", "J’aime"], ["dislike", "👎", "Pas aimé"]].map(([k, ic, lb]) => `<label class="rx ${k}"><input type="checkbox" name="r-${k}" ${it.reaction === k || (k === "like" && it.reaction === "fav") ? "checked" : ""} data-react /><span class="rx-ic">${ic}</span><span class="rx-lb">${lb}</span></label>`).join("")}</div>
-     ${fld("Note", radios("rating", [["0", "–"], ...[1, 2, 3, 4, 5].map((n) => [n, "★".repeat(n)])], it.rating ?? 0, "rating"))}
-     ${fld("Commentaire", `<textarea name="note" rows="3">${esc(it.note ?? "")}</textarea>`)}
-     ${link ? `<a class="btn wide" href="${esc(/^(https?:|tidal:)/i.test(link) ? link : "https://" + link)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien ↗</a>` : ""}`,
+     ${uiStars(it.rating ?? 0)}
+     ${uiRows([
+       isNew ? "" : uiRow("title", "Titre et détail", `<input name="text" value="${esc(it.text)}" required aria-label="Titre" /><input name="meta" value="${esc(it.meta ?? "")}" placeholder="auteur·rice, artiste, année…" aria-label="Détail" />`),
+       isNew ? uiRow("title", "Détail", `<input name="meta" value="${esc(it.meta ?? "")}" placeholder="auteur·rice, artiste, année…" aria-label="Détail" />`) : "",
+       list.source === "film" || list.source === "video" ? uiRow("seen", `${esc(fin)} le`, `<div class="seen-fields">${fld(`${finalOf(list)} le`, `<input name="seenOn" type="date" max="${today()}" value="${esc(it.doneAt ?? today())}" />`)}${fld("Durée (min)", `<input name="min" type="number" inputmode="numeric" min="1" max="600" value="${it.minutes ?? ""}" placeholder="${list.source === "video" ? "trouvée toute seule" : "1 h 50 par défaut"}" />`)}</div><p class="fine">Date et durée comptent quand le statut est « ${esc(finalOf(list))} ».</p>`) : "",
+       uiRow("note", "Commentaire", `<textarea name="note" rows="3">${esc(it.note ?? "")}</textarea>`),
+     ])}
+     ${link ? `<a class="btn wide" href="${esc(/^(https?:|tidal:)/i.test(link) ? link : "https://" + link)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien ↗</a>` : ""}
+     </div>`,
     {
+      submitLabel: isNew ? "Ajouter" : "Enregistrer",
+      sync: (form) => {
+        const meta = form.meta?.value.trim();
+        uiSum(form, "title", meta || "");
+        const seen = form.seenOn?.value;
+        uiSum(form, "seen", seen ? fmtLong(seen) : "");
+        uiSum(form, "note", form.note.value.trim() ? "écrit" : "facultatif");
+      },
       submit: (f) => {
         const reaction = f["r-fav"] ? "fav" : f["r-like"] ? "like" : f["r-dislike"] ? "dislike" : undefined;
         // Films et séries : noter ou donner un avis = vu (sauf si déjà vu ou à revoir).
@@ -3293,13 +3489,39 @@ function checkItemSheet(it) {
 function maintSheet(m) {
   const isNew = !m;
   m = m ?? { id: uid(), title: "", everyMonths: 6 };
+  const freq = [1, 2, 3, 6, 12];
+  const every = m.everyMonths || 6;
+  const t = today();
   openSheet(
     isNew ? "Nouvel entretien" : "Entretien",
-    `${fld("Quoi ?", `<input name="title" value="${esc(m.title)}" required placeholder="ex. détartrer la bouilloire" ${isNew ? "autofocus" : ""} />`)}
-     <div class="two">${fld("Tous les … mois", `<input type="number" name="every" inputmode="numeric" min="1" value="${m.everyMonths || 6}" />`)}${fld("Dernière fois", `<input type="date" name="last" value="${esc(m.last ?? "")}" />`)}</div>
-     ${fld("Note", `<textarea name="note" rows="2">${esc(m.note ?? "")}</textarea>`)}`,
+    `<div class="evf">
+       <input class="ev-title" name="title" value="${esc(m.title)}" required placeholder="Quoi ? ex. détartrer la bouilloire" ${isNew ? "autofocus" : ""} aria-label="Quoi" />
+       <div><p class="ev-lbl">Tous les</p>${uiChips("everyq", [...freq.map((n) => [n, n === 1 ? "mois" : n === 12 ? "an" : `${n} mois`]), ["other", "Autre"]], freq.includes(every) ? every : "other")}
+         <input class="ev-other" type="number" name="every" inputmode="numeric" min="1" value="${every}" aria-label="Tous les combien de mois" style="display:none" /></div>
+       <div class="ui-stat"><div data-st="last">–<small>dernière fois</small></div><div data-st="next">–<small>prochaine fois</small></div></div>
+       <button type="button" class="ui-big" data-act2="maintnow" style="--c:var(--pop3)">✓ Fait aujourd’hui</button>
+       ${uiRows([uiRow("last", "Dernière fois", `<input type="date" name="last" value="${esc(m.last ?? "")}" max="${t}" aria-label="Dernière fois" />`), uiRow("note", "Note", `<textarea name="note" rows="2">${esc(m.note ?? "")}</textarea>`)])}
+     </div>`,
     {
-      submit: (f) => put("maintenance", { ...m, title: f.title.trim(), everyMonths: Math.max(1, Number(f.every) || 1), last: f.last || undefined, next: f.last !== (m.last ?? "") ? undefined : m.next, note: f.note.trim() || undefined }),
+      sync: (form) => {
+        const q = uiVal(form, "everyq");
+        uiShow(form.every, q === "other");
+        const n = q === "other" ? Math.max(1, Number(form.every.value) || 1) : Number(q);
+        const last = form.last.value;
+        const ago = last ? Math.round((dateOf(t) - dateOf(last)) / 864e5) : null;
+        const st = (k, txt, small) => {
+          const el = form.querySelector(`[data-st="${k}"]`);
+          if (el) el.innerHTML = `${esc(txt)}<small>${small}</small>`;
+        };
+        st("last", ago == null ? "jamais" : ago === 0 ? "aujourd’hui" : ago < 31 ? `il y a ${ago} j` : `il y a ${Math.round(ago / 30)} mois`, "dernière fois");
+        st("next", last ? fmtLong(addMonths(last, n)).replace(/^\S+ /, "") : "dès que possible", "prochaine fois");
+        uiSum(form, "last", last ? fmtLong(last).replace(/^\S+ /, "") : "jamais");
+        uiSum(form, "note", form.note.value.trim() ? "écrite" : "facultatif");
+      },
+      submit: (f) => {
+        const every2 = f.everyq === "other" ? Math.max(1, Number(f.every) || 1) : Number(f.everyq) || 6;
+        put("maintenance", { ...m, title: f.title.trim(), everyMonths: every2, last: f.last || undefined, next: f.last !== (m.last ?? "") ? undefined : m.next, note: f.note.trim() || undefined });
+      },
       del: isNew ? null : () => remove("maintenance", m.id),
     },
   );
@@ -3345,6 +3567,16 @@ $sheet.addEventListener("click", (e) => {
     return quickAddGo(el.dataset.k);
   }
   if (el.dataset.act2 === "mgo") return menuGo(Number(el.dataset.i));
+  if (el.dataset.act2 === "seennow" || el.dataset.act2 === "maintnow") {
+    const form = el.closest("form");
+    if (el.dataset.act2 === "seennow") {
+      const r = [...form.querySelectorAll('[name="status"]')].find((x) => x.value === el.dataset.fin);
+      if (r) r.checked = true;
+      if (form.seenOn) form.seenOn.value = today();
+    } else form.last.value = today();
+    vibrate();
+    return form.requestSubmit();
+  }
   if (el.dataset.act2 === "showact") {
     showAct(find("screen", el.dataset.t), el.dataset.id);
     const t = find("screen", el.dataset.t);
