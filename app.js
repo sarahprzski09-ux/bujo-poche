@@ -2978,7 +2978,8 @@ function consumedSheet() {
     `<div class="evf">
        ${uiTiles("list", lists.map((l, n) => [l.id, esc(l.icon || "✨"), esc(l.name), pop((n % 6) + 1)]), first.id, "scroll")}
        <input class="ev-title" name="text" list="consumed-opts" required placeholder="Titre, ou un lien YouTube" aria-label="Titre" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
-       <label class="ev-check" data-bk style="display:none"><input type="checkbox" name="bsearch" checked /><span>🔎 Retrouver la fiche (affiche, année) dans <b data-bkname>Bingers</b></span></label>
+       <input type="hidden" name="chosen" value="" />
+       <div class="cs" data-bk style="display:none"><button type="button" class="cs-go" data-act2="csearch">🔎 Chercher dans <b data-bkname>Bingers</b></button><div class="cs-res" data-csres></div></div>
        <div><p class="ev-lbl">Quand</p>${uiChips("day", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"], ["other", "📅 Autre"]], t)}
          <input class="ev-other" type="date" name="dayother" max="${t}" value="${addDays(t, -3)}" aria-label="Autre jour" style="display:none" /></div>
        ${uiStars(0)}
@@ -2995,8 +2996,10 @@ function consumedSheet() {
         const txt = form.text.value.trim();
         const known = l && coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(txt));
         const bk = form.querySelector("[data-bk]");
-        uiShow(bk, !!(l && SEARCHABLE[l.source] && txt && !VIDEO_LINK.test(txt) && !known?.image && !known?.bingers));
+        uiShow(bk, !!(l && SEARCHABLE[l.source] && txt.length >= 2 && !VIDEO_LINK.test(txt) && !known?.image && !known?.bingers));
         if (l && SEARCHABLE[l.source]) form.querySelector("[data-bkname]").textContent = SEARCHABLE[l.source];
+        // Une autre liste, ou un autre titre tapé : la recherche d'avant ne vaut plus.
+        if (CS.ask && (ch?.name === "list" || (ch?.name === "text" && fold(txt) !== fold(CS.q)))) csReset(form);
         uiSum(form, "min", form.min.value ? minLabel(Number(form.min.value)) : "facultatif");
         uiSay(form, `Ajouter · ${(l ? finalOf(l) : "vu").toLowerCase()} ${dayLong(day)}`);
       },
@@ -3010,23 +3013,94 @@ function consumedSheet() {
         const d = day && day <= t ? day : t;
         const minutes = Number(f.min) || undefined;
         const rating = Number(f.rating) || undefined;
-        const it = coll("listItems").find((i) => i.listId === l.id && fold(i.text) === fold(text));
+        // La fiche choisie dans les résultats (titre, année, affiche, Bingers).
+        const pick = f.chosen ? find("deck", f.chosen) : null;
+        const name = pick?.title || text;
+        const it = coll("listItems").find((i) => i.listId === l.id && ((pick?.bingers && i.bingers === pick.bingers) || fold(i.text) === fold(name) || fold(i.text) === fold(text)));
+        const fiche = pick ? { text: pick.title, ...(pick.meta ? { meta: pick.meta } : {}), ...(pick.ref ? { ref: pick.ref } : {}), ...(pick.bingers ? { bingers: pick.bingers } : {}), ...(pick.image ? { image: pick.image } : {}) } : {};
         const p = { status: finalOf(l), doneAt: d, ...(minutes ? { minutes } : {}), ...(rating ? { rating } : {}) };
         const itemId = it?.id ?? uid();
-        if (it) patch("listItems", it.id, { ...p, prevStatus: it.doneAt === t ? it.prevStatus : it.status ?? "" });
-        else put("listItems", { id: itemId, listId: l.id, text, order: Date.now(), ...p, prevStatus: "+" });
-        logConsumed(l, text, { ...(it ?? {}), minutes: minutes ?? it?.minutes }, d);
-        // Retrouver la fiche (affiche, année…) : l'ordinateur cherche, puis on choisit sur l'accueil.
-        if (f.bsearch && SEARCHABLE[l.source] && !isLink && !it?.image && !it?.bingers) {
-          const aid = uid();
-          put("deck", { id: aid, key: `ask:${aid}`, source: l.source, title: text, reason: "recherche", state: "ask", seenItem: itemId, createdAt: Date.now() });
+        if (it) patch("listItems", it.id, { ...fiche, ...p, prevStatus: it.doneAt === t ? it.prevStatus : it.status ?? "" });
+        else put("listItems", { id: itemId, listId: l.id, text: name, order: Date.now(), ...fiche, ...p, prevStatus: "+" });
+        logConsumed(l, name, { ...(it ?? {}), minutes: minutes ?? it?.minutes }, d);
+        // Recherche faite : on la range. Pas encore de réponse : le choix se fera plus tard sur l'accueil.
+        if (CS.ask) {
+          if (pick || resultsOf(CS.ask).length === 0 && find("deck", CS.ask)?.state === "answered") remove("deck", [CS.ask, ...resultsOf(CS.ask).map((x) => x.id)]);
+          else patch("deck", CS.ask, { seenItem: itemId });
         }
+        csStop();
+        CS.ask = null;
         vibrate();
         const when = dayLong(d);
-        toast(isLink ? `▶️ Vidéo ajoutée (${when}) : l’ordinateur trouvera son titre et sa durée` : `✓ « ${text} » : ${finalOf(l).toLowerCase()} ${when}`);
+        toast(isLink ? `▶️ Vidéo ajoutée (${when}) : l’ordinateur trouvera son titre et sa durée` : `✓ « ${name} » : ${finalOf(l).toLowerCase()} ${when}`);
       },
     },
   );
+}
+// Recherche de la fiche dans la fenêtre « J'ai vu / lu » : l'ordinateur cherche, on choisit ici dès que ça arrive.
+const CS = { ask: null, q: "", timer: 0, until: 0 };
+function csStop() {
+  clearInterval(CS.timer);
+  CS.timer = 0;
+}
+function csReset(form) {
+  if (CS.ask) remove("deck", [CS.ask, ...resultsOf(CS.ask).map((x) => x.id)]);
+  CS.ask = null;
+  CS.q = "";
+  csStop();
+  if (form) {
+    form.chosen.value = "";
+    const box = form.querySelector("[data-csres]");
+    if (box) box.innerHTML = "";
+    const go = form.querySelector(".cs-go");
+    if (go) go.hidden = false;
+  }
+}
+function csDraw() {
+  const form = $sheet.querySelector("form");
+  const box = form?.querySelector("[data-csres]");
+  if (!box || !CS.ask) return csStop();
+  const a = find("deck", CS.ask);
+  const res = resultsOf(CS.ask);
+  const src = a?.source;
+  if (!a || a.state === "ask") {
+    box.innerHTML = `<p class="cs-wait">⏳ L’ordinateur cherche « ${esc(CS.q)} »… <small>(Bujo doit être ouvert sur l’ordinateur)</small></p>`;
+    return;
+  }
+  csStop();
+  if (!res.length) return void (box.innerHTML = `<p class="cs-wait">${esc(a.note || "Rien trouvé.")} Tu peux ajouter le titre tel quel.</p>`);
+  const chosen = form.chosen.value;
+  box.innerHTML = `<p class="cs-l">Choisis le bon :</p><div class="sa-res">${res
+    .map((c) => {
+      const img = phUrl(c.image);
+      return `<button type="button" class="sa-pick ${chosen === c.id ? "on" : ""}" data-act2="cpick" data-id="${c.id}">${img ? `<img src="${img}" alt="" loading="lazy" />` : `<span class="sa-ph">${src === "livre" ? "📚" : src === "serie" ? "📺" : "🎬"}</span>`}<b>${esc(c.title)}</b>${c.meta ? `<small>${esc(c.meta)}</small>` : ""}</button>`;
+    })
+    .join("")}</div>`;
+}
+/** Lance la recherche, puis regarde toutes les 4 s si l'ordinateur a répondu (2 minutes au plus). */
+function csStart(form) {
+  const l = find("lists", uiVal(form, "list"));
+  const q = form.text.value.trim();
+  if (!l || !SEARCHABLE[l.source] || q.length < 2) return;
+  if (CS.ask) csReset(form);
+  const id = uid();
+  put("deck", { id, key: `ask:${id}`, source: l.source, title: q, reason: "recherche", state: "ask", createdAt: Date.now() });
+  Object.assign(CS, { ask: id, q, until: Date.now() + 120_000 });
+  form.querySelector(".cs-go").hidden = true;
+  csDraw();
+  void sync();
+  CS.timer = setInterval(async () => {
+    if ($sheet.hidden || !CS.ask || Date.now() > CS.until) {
+      csStop();
+      if (Date.now() > CS.until) {
+        const box = $sheet.querySelector("[data-csres]");
+        if (box) box.innerHTML = `<p class="cs-wait">L’ordinateur n’a pas encore répondu. Ajoute le titre : tu pourras choisir la fiche plus tard sur l’accueil.</p>`;
+      }
+      return;
+    }
+    await sync();
+    csDraw();
+  }, 4000);
 }
 /** « Laquelle ? » : les fiches trouvées pour ce que j'ai noté vu / lu. */
 function seenAsksHtml() {
@@ -3293,6 +3367,8 @@ function openSheet(title, body, { submit, del, submitLabel = "Enregistrer", sync
   setTimeout(() => $sheet.querySelector("[autofocus]")?.focus(), 60);
 }
 function closeSheet(fromPop = false) {
+  // Fenêtre « J'ai vu / lu » fermée sans ajouter : la recherche lancée est retirée.
+  if (CS.ask) csReset();
   $sheet.hidden = true;
   $sheet.innerHTML = "";
   document.body.classList.remove("sheet-open");
@@ -3754,6 +3830,17 @@ $sheet.addEventListener("click", (e) => {
     return quickAddGo(el.dataset.k);
   }
   if (el.dataset.act2 === "mgo") return menuGo(Number(el.dataset.i));
+  if (el.dataset.act2 === "csearch") return csStart(el.closest("form"));
+  if (el.dataset.act2 === "cpick") {
+    const form = el.closest("form");
+    const c = find("deck", el.dataset.id);
+    form.chosen.value = form.chosen.value === el.dataset.id ? "" : el.dataset.id;
+    if (form.chosen.value && c) form.text.value = c.title;
+    CS.q = form.text.value.trim();
+    vibrate();
+    csDraw();
+    return sheetSync?.(form);
+  }
   if (el.dataset.act2 === "phpage") {
     sheetPushed = false;
     closeSheet(true);

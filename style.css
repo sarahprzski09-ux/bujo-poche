@@ -1222,3 +1222,12 @@ html.styled .jd-today :is(.jd-margin b, .jd-text h3) { color: #8a3f52 !important
 .gift-bot small { font-weight: 700; opacity: .85; }
 @keyframes gift-in { from { transform: scale(.9); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .gift-ic, .gift-open { animation: none; } }
+/* « J'ai vu / lu » : chercher et choisir la bonne fiche */
+.cs { display: grid; gap: 8px; }
+.cs-go { width: 100%; min-height: 46px; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--ink); font: inherit; font-weight: 700; font-size: 14.5px; }
+.cs-go[hidden] { display: none; }
+.cs-wait { margin: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 6%, var(--surface)); font-size: 13.5px; font-weight: 600; }
+.cs-wait small { color: var(--muted); font-weight: 500; }
+.cs-l { margin: 0 0 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.sa-pick.on img, .sa-pick.on .sa-ph { outline: 3px solid var(--accent); outline-offset: 2px; }
+.sa-pick.on b::before { content: "✓ "; color: var(--accent); }
