@@ -3,12 +3,13 @@
 import { unb64url } from "./core.js";
 import { stickerSvg } from "./stickers.js";
 import { taskReminders } from "./task-reminders.js";
+import { AMBIANCES, FONT_DUOS, genPalette, photoColors, photoStart } from "./ambiance.js";
 import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v69";
-const NEWS_ID = "2026-12-28c";
+const APP_VERSION = "bujo-poche-v70";
+const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
 const CAN_SCAN = NATIVE && !!window.Capacitor?.isPluginAvailable?.("CapacitorBarcodeScanner");
@@ -441,17 +442,44 @@ const TITLE_FONTS = [
   ["cherry", "Cherry Bomb", '"Bujo Cherry", system-ui, sans-serif'],
   ["pacifico", "Pacifico", '"Bujo Pacifico", cursive'],
   ["quicksand", "Quicksand", '"Bujo Quicksand Bold", system-ui, sans-serif'],
+  ["playfair-display", "Playfair Display", '"Bujo Playfair", Georgia, serif'],
+  ["gloock", "Gloock", '"Bujo Gloock", Georgia, serif'],
+  ["abril-fatface", "Abril Fatface", '"Bujo Abril", Georgia, serif'],
+  ["lora", "Lora", '"Bujo Lora", Georgia, serif'],
+  ["syne", "Syne", '"Bujo Syne", system-ui, sans-serif'],
+  ["unbounded", "Unbounded", '"Bujo Unbounded", system-ui, sans-serif'],
+  ["righteous", "Righteous", '"Bujo Righteous", system-ui, sans-serif'],
+  ["bagel-fat-one", "Bagel Fat One", '"Bujo Bagel", system-ui, sans-serif'],
+  ["lobster", "Lobster", '"Bujo Lobster", cursive'],
+  ["comfortaa", "Comfortaa", '"Bujo Comfortaa", system-ui, sans-serif'],
+  ["baloo-2", "Baloo 2", '"Bujo Baloo", system-ui, sans-serif'],
+  ["caveat", "Caveat", '"Bujo Caveat", cursive'],
 ];
 const SCRIPT_FONTS = [
   ["", "Nahla Script", '"Nahla Script", "Snell Roundhand", cursive'],
   ["pacifico", "Pacifico", '"Bujo Pacifico", cursive'],
   ["instrument", "Instrument Serif", '"Bujo Instrument", Georgia, serif'],
   ["fraunces", "Fraunces", '"Bujo Fraunces", Georgia, serif'],
+  ["caveat", "Caveat", '"Bujo Caveat", cursive'],
+  ["dancing-script", "Dancing Script", '"Bujo Dancing", cursive'],
+  ["satisfy", "Satisfy", '"Bujo Satisfy", cursive'],
+  ["gaegu", "Gaegu", '"Bujo Gaegu", cursive'],
+  ["patrick-hand", "Patrick Hand", '"Bujo Patrick", cursive'],
+  ["kalam", "Kalam", '"Bujo Kalam", cursive'],
+  ["shadows-into-light", "Shadows Into Light", '"Bujo Shadows", cursive'],
+  ["lobster", "Lobster", '"Bujo Lobster", cursive'],
 ];
 const TEXT_FONTS = [
   ["", "Police du téléphone", '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif'],
   ["inter", "Inter", '"Bujo Inter", system-ui, sans-serif'],
   ["quicksand", "Quicksand", '"Bujo Quicksand", system-ui, sans-serif'],
+  ["nunito", "Nunito", '"Bujo Nunito", system-ui, sans-serif'],
+  ["lexend", "Lexend", '"Bujo Lexend", system-ui, sans-serif'],
+  ["dm-sans", "DM Sans", '"Bujo DM Sans", system-ui, sans-serif'],
+  ["outfit", "Outfit", '"Bujo Outfit", system-ui, sans-serif'],
+  ["atkinson-hyperlegible", "Atkinson", '"Bujo Atkinson", system-ui, sans-serif'],
+  ["lora", "Lora", '"Bujo Lora", Georgia, serif'],
+  ["patrick-hand", "Patrick Hand", '"Bujo Patrick", cursive'],
 ];
 const BACKGROUNDS = [
   ["", "Quadrillé"],
@@ -499,6 +527,14 @@ function applyTheme() {
     (t.pops || []).forEach((c, i) => r.setProperty(`--pop${i + 1}`, c));
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
   }
+  // Mon ambiance : la palette calculée passe par-dessus le style et le thème.
+  if (LOOK.amb) {
+    const p = genPalette(LOOK.amb);
+    for (const [k, v] of Object.entries({ "--bg": p.bg, "--surface": p.surface, "--ink": p.ink, "--muted": p.muted, "--accent": p.accent, "--accent-text": p.accentText, "--line": p.line })) r.setProperty(k, v);
+    p.pops.forEach((c, i) => r.setProperty(`--pop${i + 1}`, c));
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", p.bg);
+  }
+  html.classList.toggle("amb-light", !!LOOK.amb && !genPalette(LOOK.amb).dark);
   // Avec un style, ses polices s'appliquent, sauf celles choisies à la main.
   const font = (v, list, k) => (st && !k ? r.removeProperty(v) : r.setProperty(v, fontOf(list, k)));
   font("--serif", TITLE_FONTS, LOOK.title);
@@ -506,6 +542,69 @@ function applyTheme() {
   font("--sans", TEXT_FONTS, LOOK.text);
   document.documentElement.dataset.bg = LOOK.bg || "grille";
   r.setProperty("zoom", String(Number(LOOK.size) || 1));
+}
+// ---------- Mon ambiance : une ambiance prête, trois curseurs, ou les couleurs d'une photo ----------
+const ambSwatch = (st) => {
+  const p = genPalette(st);
+  return p.dark ? `linear-gradient(150deg, ${p.bg}, ${p.surface} 45%, ${p.accent})` : `linear-gradient(150deg, ${p.pops[0]}, ${p.pops[1]} 50%, ${p.accent})`;
+};
+const AMB_SLIDERS = [
+  ["warm", "❄️ Froid", "Chaud 🔥", -1, "linear-gradient(90deg,#6fa8dc,#b4a7d6,#f6b26b,#e06666)"],
+  ["night", "☀️ Jour", "Nuit 🌙", 0, "linear-gradient(90deg,#fff8ef,#c8b8a8,#2a2030)"],
+  ["vivid", "🌸 Doux", "Vif ⚡", 0, "linear-gradient(90deg,#efe0da,#f08a6a,#ff3d00)"],
+];
+function ambianceHtml() {
+  const cur = LOOK.amb;
+  const cards = AMBIANCES.map((a) => `<button class="amb-card ${cur?.k === a.k ? "on" : ""}" data-act="amb" data-id="${a.k}" style="background:${ambSwatch(a)}"><b>${esc(a.label)}</b><small>${esc(a.sub)}</small></button>`).join("");
+  const sliders = cur
+    ? `<div class="amb-sliders">${AMB_SLIDERS.map(([k, from, to, min, bg]) => `<label class="amb-sl"><span><span>${from}</span><span>${to}</span></span><input type="range" min="${min}" max="1" step="0.02" value="${cur[k]}" data-amb="${k}" style="background:${bg}" aria-label="${from} – ${to}" /></label>`).join("")}
+        <label class="amb-sl"><span><span>🎨 Couleur de départ</span><span></span></span><input type="range" min="0" max="359" step="1" value="${cur.hue}" data-amb="hue" style="background:linear-gradient(90deg,#ff4d6d,#ff9f1c,#ffd60a,#7ae582,#38d9a9,#4dabf7,#845ef7,#f06595,#ff4d6d)" aria-label="Couleur de départ" /></label>
+        <button class="link" data-act="amb-off">Ne plus utiliser d’ambiance</button></div>`
+    : `<p class="fine">Touche une ambiance : couleurs et police changent d’un coup. Ensuite, trois curseurs pour l’ajuster.</p>`;
+  return section(
+    "Mon ambiance",
+    `<div class="amb-grid">${cards}<label class="amb-card amb-photo ${cur?.photo ? "on" : ""}"><b>📷 Depuis une photo</b><small>les couleurs d’une image</small><input type="file" accept="image/*" data-act="ambphoto" hidden /></label></div>${sliders}`,
+    "c1",
+  );
+}
+function duosHtml() {
+  const fam = (list, k) => list.find(([x]) => x === k)?.[2] ?? "inherit";
+  return section(
+    "Duos de polices",
+    `<div class="duo-row">${FONT_DUOS.map((d) => `<button class="duo-card ${LOOK.title === d.title && LOOK.text === d.text ? "on" : ""}" data-act="duo" data-id="${d.k}"><span class="duo-t" style="font-family:${fam(TITLE_FONTS, d.title)}">Mon journal</span><span class="duo-b" style="font-family:${fam(TEXT_FONTS, d.text)}">Une belle balade au soleil.</span><small>${esc(d.label)}</small></button>`).join("")}</div>`,
+    "c4",
+  );
+}
+/** Applique des réglages d'ambiance : un fond clair passe sans style (les styles sont pensés pour la nuit). */
+function setAmb(st, extra = {}) {
+  const dark = genPalette(st).dark;
+  setLook({ amb: st, style: dark ? (styleOf() || LOOK.ambStyle || "nuit") : "", ambStyle: styleOf() || LOOK.ambStyle, ...(!dark && !LOOK.bg ? { bg: "uni" } : {}), ...extra });
+}
+/** Les couleurs d'une image (fichier ou image du jour) → aperçu, puis Appliquer. */
+async function ambPhoto(src) {
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = 160;
+    c.height = Math.max(1, Math.round((img.height / img.width) * 160));
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const colors = photoColors(ctx.getImageData(0, 0, c.width, c.height).data);
+    if (!colors.length) return toast("Pas de couleur trouvée dans cette image");
+    const st = { ...photoStart(colors, LOOK.amb?.night ?? 0.1), k: "photo" };
+    openSheet(
+      "Les couleurs de ton image",
+      `<img class="amb-pimg" src="${esc(src)}" alt="" />
+       <div class="amb-dots">${colors.map((x) => `<i style="background:${x}"></i>`).join("")}</div>
+       <div class="amb-prev" style="background:${ambSwatch(st)}"></div>
+       <p class="fine">Tu pourras ensuite l’ajuster avec les curseurs (jour ou nuit, doux ou vif).</p>`,
+      { submitLabel: "✓ Appliquer", submit: () => setAmb(st) },
+    );
+  } catch {
+    toast("Impossible de lire cette image");
+  }
 }
 /** Une couleur CSS (#…, rgb…, nom) → #rrggbb, pour les sélecteurs de couleur. */
 function toHex(c) {
@@ -549,7 +648,7 @@ function setLook(p) {
 }
 function viewLook() {
   const all = S.data?.prefs?.themes ?? [];
-  const ambiance = section("Ambiance", `<div class="lk-row"><button class="lk ${LOOK.lights === "1" ? "on" : ""}" data-act="look" data-k="lights" data-v="${LOOK.lights === "1" ? "" : "1"}">✨ Lumières douces en fond</button></div><p class="fine">Des lumières floues qui flottent lentement derrière l’appli.</p>`, "c5");
+  const ambiance = section("Effet de fond", `<div class="lk-row"><button class="lk ${LOOK.lights === "1" ? "on" : ""}" data-act="look" data-k="lights" data-v="${LOOK.lights === "1" ? "" : "1"}">✨ Lumières douces en fond</button></div><p class="fine">Des lumières floues qui flottent lentement derrière l’appli.</p>`, "c5");
   const chip = (k, v, label, on, style = "") => `<button class="lk ${on ? "on" : ""}" data-act="look" data-k="${k}" data-v="${esc(String(v))}" style="${style}">${label}</button>`;
   const sw = (t) => `<span class="lk-sw">${[t.bg, t.accent, t.pops?.[1], t.pops?.[2]].map((c) => `<i style="background:${esc(c ?? "")}"></i>`).join("")}</span>`;
   const light = all.filter((t) => !t.dark);
@@ -565,8 +664,10 @@ function viewLook() {
         <p>Café en terrasse, marché au soleil. Les séances de l’après-midi étaient douces.</p>
         <div class="chips"><span class="chip" style="--c:var(--pop1)">Courses</span><span class="chip" style="--c:var(--pop3)">The Bear</span><span class="chip" style="--c:var(--pop5)">Journal</span></div>
       </section>
+      ${ambianceHtml()}
+      ${duosHtml()}
       ${ambiance}
-      ${styleOf() ? styleColorsHtml(styleOf()) : ""}
+      ${!LOOK.amb && styleOf() ? styleColorsHtml(styleOf()) : ""}
       ${section(
         "Style",
         `<div class="lk-styles">${STYLES.map(([k, l, d, c]) => `<button class="lk-style ${styleOf() === k ? "on" : ""}" data-act="look" data-k="style" data-v="${k}"><span class="lk-sw">${c.map((x) => `<i style="background:${x}"></i>`).join("")}</span><b>${l}</b><small>${d}</small></button>`).join("")}</div>`,
@@ -2605,7 +2706,8 @@ function newsHtml() {
   return `<section class="nw"><div class="nw-head"><b>✨ Quoi de neuf</b><button class="link" data-act="newsok">OK, vu</button></div>
     ${item("🏠", "Un nouvel accueil : « ✎ Organiser » pour ranger ou cacher les parties", "homeorg")}
     ${item("🫧", "Le journal : touche une bulle pour aller à un autre jour", "more", "journal-page")}
-    ${item("🎨", "Mes couleurs, pour chaque style (Apparence)", "more", "look")}
+    ${item("🎨", "Mon ambiance : une ambiance en un appui, trois curseurs, ou les couleurs d’une photo", "more", "look")}
+    ${item("🔤", "23 nouvelles polices et des duos tout prêts (Apparence)", "more", "look")}
   </section>`;
 }
 /** Une version plus récente est en ligne : on recharge (pas pendant une saisie ni une fenêtre ouverte). */
@@ -4465,7 +4567,8 @@ $app.addEventListener("click", (e) => {
     case "movie":
       return movieSheet(find("screen", id));
     case "look":
-      return setLook({ [el.dataset.k]: el.dataset.k === "size" ? Number(el.dataset.v) : el.dataset.v });
+      // Choisir un style ou un thème à la main : on quitte l'ambiance.
+      return setLook({ [el.dataset.k]: el.dataset.k === "size" ? Number(el.dataset.v) : el.dataset.v, ...(["style", "theme"].includes(el.dataset.k) ? { amb: undefined } : {}) });
     case "look-reset":
       LOOK = { style: "nuit", theme: "", bg: "", title: "", script: "", text: "", size: 1 };
       lsSet(LOOK_KEY, LOOK);
@@ -4664,6 +4767,18 @@ $app.addEventListener("click", (e) => {
     case "phfav":
       N.phfav = id === "1";
       return render();
+    case "amb": {
+      const a = AMBIANCES.find((x) => x.k === id);
+      if (!a) return;
+      return setAmb({ hue: a.hue, warm: a.warm, night: a.night, vivid: a.vivid, k: a.k }, { title: a.font });
+    }
+    case "amb-off":
+      return setLook({ amb: undefined, style: LOOK.ambStyle ?? LOOK.style });
+    case "duo": {
+      const d = FONT_DUOS.find((x) => x.k === id);
+      if (d) setLook({ title: d.title, text: d.text });
+      return;
+    }
     case "look-colors-reset": {
       const st = styleOf();
       const colors = { ...(LOOK.colors ?? {}) };
@@ -4796,10 +4911,28 @@ $app.addEventListener("input", (e) => {
 });
 // Mes couleurs : aperçu en direct pendant le choix, enregistrées quand le sélecteur se ferme.
 $app.addEventListener("input", (e) => {
+  const ak = e.target.dataset?.amb;
+  if (ak && LOOK.amb) {
+    const st = { ...LOOK.amb, [ak]: Number(e.target.value), ...(ak === "hue" ? { photo: undefined, k: undefined } : {}) };
+    const p = genPalette(st);
+    const r = document.documentElement.style;
+    for (const [k, v] of Object.entries({ "--bg": p.bg, "--surface": p.surface, "--ink": p.ink, "--muted": p.muted, "--accent": p.accent, "--accent-text": p.accentText, "--line": p.line })) r.setProperty(k, v);
+    p.pops.forEach((c, i) => r.setProperty(`--pop${i + 1}`, c));
+    return;
+  }
   const k = e.target.dataset?.lookcolor;
   if (k) document.documentElement.style.setProperty(`--${k}`, e.target.value);
 });
 $app.addEventListener("change", (e) => {
+  if (e.target.dataset.amb && LOOK.amb) {
+    const ak = e.target.dataset.amb;
+    return setAmb({ ...LOOK.amb, [ak]: Number(e.target.value), ...(ak === "hue" ? { photo: undefined, k: undefined } : {}) });
+  }
+  if (e.target.dataset.act === "ambphoto" && e.target.files?.[0]) {
+    const f = e.target.files[0];
+    e.target.value = "";
+    return void ambPhoto(URL.createObjectURL(f));
+  }
   if (e.target.dataset.lookcolor) {
     const st = styleOf();
     if (!st) return;
