@@ -251,7 +251,7 @@ main.with-add { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
 .radios.rating input:checked + span { color: var(--accent-text); }
 .radios.mins { margin-bottom: 4px; }
 .sheet-img { width: 120px; align-self: center; border-radius: 14px; box-shadow: 0 10px 22px -14px rgba(0, 0, 0, .6); }
-.sheet-actions { display: flex; gap: 8px; margin-top: 4px; position: sticky; bottom: 0; padding-top: 8px; background: var(--surface); }
+.sheet-actions { display: flex; gap: 8px; margin: 4px -18px 0; position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); padding: 8px 18px calc(18px + env(safe-area-inset-bottom)); background: inherit; }
 .sheet-actions button { border: 0; border-radius: 999px; padding: 13px 16px; font-weight: 700; font-size: 15px; }
 .sheet-actions .primary { flex: 1; }
 .sheet-actions .ghost { background: color-mix(in srgb, var(--ink) 7%, transparent); }
@@ -1279,3 +1279,25 @@ html:not(.lights) .lights-layer { display: none; }
   .ph-titles.enter h1, main.enter > *, .book, .tick.on span, .rg-on, .lights-layer i { animation: none !important; }
   .spark { display: none; }
 }
+/* Journal : aller à un autre jour */
+.jd-days { display: flex; gap: 6px; margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.jd-days::-webkit-scrollbar { display: none; }
+.jd-day { position: relative; flex: 1 0 44px; display: grid; justify-items: center; padding: 6px 2px; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--ink) 7%, var(--surface)); color: var(--ink); font: inherit; }
+.jd-day small { font-size: 10.5px; color: var(--muted); }
+.jd-day b { font-size: 17px; line-height: 1.1; }
+.jd-day i { font-style: normal; font-size: 9px; height: 11px; color: var(--accent); }
+.jd-day.on { background: var(--accent); color: var(--accent-text); }
+.jd-day.on small, .jd-day.on i { color: inherit; }
+.jd-day.pick { align-content: center; font-size: 18px; overflow: hidden; }
+.jd-day.pick input { position: absolute; inset: 0; opacity: 0; }
+/* Images sans jour */
+.ph-free-add { display: flex; align-items: center; justify-content: center; min-height: 46px; margin-bottom: 12px; border-radius: 14px; border: 2px dashed color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); font-weight: 700; font-size: 14px; }
+/* Mes couleurs pour un style */
+.lkc { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.lkc input[type="color"], .lkc-pops input[type="color"] { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: none; flex: none; }
+.lkc span { display: grid; }
+.lkc b { font-size: 15px; }
+.lkc small { color: var(--muted); font-size: 12.5px; }
+.lkc-l { margin: 10px 0 4px; font-weight: 700; font-size: 14px; }
+.lkc-l small { color: var(--muted); font-weight: 500; }
+.lkc-pops { display: flex; gap: 8px; flex-wrap: wrap; }

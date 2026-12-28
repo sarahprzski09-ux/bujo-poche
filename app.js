@@ -7,7 +7,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v65";
+const APP_VERSION = "bujo-poche-v66";
 const NEWS_ID = "2026-12-28b";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -488,6 +488,11 @@ function applyTheme() {
   if (st) {
     for (const k of ["--bg", "--surface", "--ink", "--muted", "--accent", "--accent-text", "--line", "--pop1", "--pop2", "--pop3", "--pop4", "--pop5", "--pop6"]) r.removeProperty(k);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", STYLES.find(([k]) => k === st)?.[3][0] ?? "#15131f");
+    // Mes couleurs pour ce style (Apparence) : par-dessus les siennes.
+    const mine = LOOK.colors?.[st] ?? {};
+    for (const [k, v] of Object.entries(mine)) if (v) r.setProperty(`--${k}`, v);
+    if (mine.accent) r.setProperty("--accent-text", lumaOf(mine.accent) > 0.6 ? "#1b1530" : "#ffffff");
+    if (mine.bg) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", mine.bg);
   }
   if (t) {
     for (const [k, v] of Object.entries({ "--bg": t.bg, "--surface": t.surface, "--ink": t.ink, "--muted": t.muted, "--accent": t.accent, "--accent-text": t.accentText, "--line": t.line })) if (v) r.setProperty(k, v);
@@ -501,6 +506,40 @@ function applyTheme() {
   font("--sans", TEXT_FONTS, LOOK.text);
   document.documentElement.dataset.bg = LOOK.bg || "grille";
   r.setProperty("zoom", String(Number(LOOK.size) || 1));
+}
+/** Une couleur CSS (#…, rgb…, nom) → #rrggbb, pour les sélecteurs de couleur. */
+function toHex(c) {
+  const x = document.createElement("canvas").getContext("2d");
+  x.fillStyle = "#888888";
+  x.fillStyle = String(c || "").trim() || "#888888";
+  const v = x.fillStyle;
+  if (v.startsWith("#")) return v;
+  const m = v.match(/\d+(\.\d+)?/g);
+  return m ? `#${m.slice(0, 3).map((n) => Math.round(+n).toString(16).padStart(2, "0")).join("")}` : "#888888";
+}
+function lumaOf(hex) {
+  const h = toHex(hex).slice(1);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+const STYLE_COLORS = [
+  ["accent", "Principale", "boutons, onglet choisi"],
+  ["bg", "Fond", "derrière tout"],
+  ["surface", "Cartes", "cartes et fenêtres"],
+  ["ink", "Texte", "les écritures"],
+];
+function styleColorsHtml(st) {
+  const cs = getComputedStyle(document.documentElement);
+  const mine = LOOK.colors?.[st] ?? {};
+  const inp = (k, label, hint) => `<label class="lkc"><input type="color" data-lookcolor="${k}" value="${toHex(mine[k] || cs.getPropertyValue(`--${k}`))}" /><span><b>${label}</b><small>${hint}</small></span></label>`;
+  return section(
+    `Mes couleurs · ${esc(STYLES.find(([k]) => k === st)?.[1] ?? "")}`,
+    `${STYLE_COLORS.map(([k, l, h]) => inp(k, l, h)).join("")}
+     <p class="lkc-l">Couleurs vives <small>(cartes de l’accueil, étiquettes, notes)</small></p>
+     <div class="lkc-pops">${[1, 2, 3, 4, 5, 6].map((n) => `<input type="color" data-lookcolor="pop${n}" value="${toHex(mine[`pop${n}`] || cs.getPropertyValue(`--pop${n}`))}" aria-label="Couleur vive ${n}" />`).join("")}</div>
+     ${Object.keys(mine).length ? `<button class="link" data-act="look-colors-reset">Revenir aux couleurs d’origine du style</button>` : ""}`,
+    "c3",
+  );
 }
 function setLook(p) {
   LOOK = { ...LOOK, ...p };
@@ -527,6 +566,7 @@ function viewLook() {
         <div class="chips"><span class="chip" style="--c:var(--pop1)">Courses</span><span class="chip" style="--c:var(--pop3)">The Bear</span><span class="chip" style="--c:var(--pop5)">Journal</span></div>
       </section>
       ${ambiance}
+      ${styleOf() ? styleColorsHtml(styleOf()) : ""}
       ${section(
         "Style",
         `<div class="lk-styles">${STYLES.map(([k, l, d, c]) => `<button class="lk-style ${styleOf() === k ? "on" : ""}" data-act="look" data-k="style" data-v="${k}"><span class="lk-sw">${c.map((x) => `<i style="background:${x}"></i>`).join("")}</span><b>${l}</b><small>${d}</small></button>`).join("")}</div>`,
@@ -2211,14 +2251,23 @@ function viewJournal() {
       foot: `<label class="fab" aria-label="Ajouter des images">📷<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${today()}" hidden /></label>`,
     };
   if (N.jtab === "journal") {
-    const t = today();
+    const t0 = today();
+    const t = N.jdate && N.jdate <= t0 ? N.jdate : t0; // le jour affiché (aujourd'hui, ou un jour d'avant choisi)
     const all = [...coll("journal")].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
     const mine = all.find((j) => j.date === t);
-    const past = all.filter((j) => j !== mine);
+    const lockedDay = t < t0 && mine && !onlyMood(mine) && !PJ.open;
+    const past = all.filter((j) => j.date !== t0);
     const months = [...new Set(past.map((j) => j.date.slice(0, 7)))];
     const sel = months.includes(N.jmonth) ? N.jmonth : months[0];
     const shown = past.filter((j) => j.date.startsWith(sel ?? "-"));
     const d = new Date(t + "T12:00:00");
+    const strip = `<nav class="jd-days">${Array.from({ length: 7 }, (_, i) => addDays(t0, -6 + i))
+      .map((dd) => {
+        const w = coll("journal").some((j) => j.date === dd && (j.text?.trim() || j.mood));
+        const ph = coll("photos").some((p) => p.date === dd);
+        return `<button class="jd-day ${dd === t ? "on" : ""}" data-act="jdate" data-id="${dd}"><small>${dd === t0 ? "auj." : dd === addDays(t0, -1) ? "hier" : WD_SHORT[dateOf(dd).getDay()] + "."}</small><b>${Number(dd.slice(8))}</b><i>${w ? "•" : ""}${ph ? "🖼" : ""}</i></button>`;
+      })
+      .join("")}<label class="jd-day pick" aria-label="Choisir un autre jour">📅<input type="date" max="${t0}" value="${t}" data-act-change="jdate" /></label></nav>`;
     // Les jours « juste une humeur » qui se suivent deviennent une rangée de petites étiquettes.
     const items = [];
     for (const j of shown) {
@@ -2236,10 +2285,11 @@ function viewJournal() {
       script: "mes pages",
       head: seg,
       body: `
+        ${strip}
         <section class="jd-today">
           <div class="jd-margin"><b>${d.getDate()}</b><span>${WD_SHORT[d.getDay()]}</span><span>${MONTHS_SHORT_FR[d.getMonth()]}</span></div>
           <div class="jd-main">
-            <button class="jd-text" data-act="journal-today">${mine && mine.text.trim() ? richHtml(mine.text) : `<span class="jd-ph">Comment ça va aujourd’hui ? Touche ici pour écrire…</span>`}</button>
+            ${lockedDay ? `<button class="jd-text" data-act="pastopen"><span class="jd-ph">🔒 Cette page est écrite : touche pour l’ouvrir avec ton code</span></button>` : `<button class="jd-text" data-act="journal-day" data-id="${t}">${mine && mine.text.trim() ? richHtml(mine.text) : `<span class="jd-ph">${t === t0 ? "Comment ça va aujourd’hui ?" : "Ce que je veux garder de ce jour…"} Touche ici pour écrire…</span>`}</button>`}
             <div class="jd-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}">${m}</button>`).join("")}${mine?.mood ? `<span>${MOOD_WORDS[mine.mood - 1]}</span>` : ""}</div>
           </div>
         </section>
@@ -2406,7 +2456,7 @@ async function addDayPhotos(files, day) {
   let n = 0;
   for (const f of list) {
     try {
-      put("photos", { id: uid(), date: day || today(), src: await fileToJpeg(f), createdAt: Date.now() });
+      put("photos", { id: uid(), date: day == null ? today() : day, src: await fileToJpeg(f), createdAt: Date.now() });
       n++;
     } catch {
       // image illisible : ignorée
@@ -2430,15 +2480,18 @@ function photoStripHtml(d) {
 /** Grille d'images (mois ou galerie), avec le jour sur chaque image. */
 const photoCell = (p, cls = "") => {
   const u = phUrl(p.src);
-  return `<button type="button" class="phc ${cls}" data-act="photo" data-id="${p.id}">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" loading="lazy" />` : `<span>🖼️</span>`}<i>${Number(p.date.slice(8))}</i>${p.fav ? "<b>⭐</b>" : ""}</button>`;
+  return `<button type="button" class="phc ${cls}" data-act="photo" data-id="${p.id}">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" loading="lazy" />` : `<span>🖼️</span>`}${p.date ? `<i>${Number(p.date.slice(8))}</i>` : ""}${p.fav ? "<b>⭐</b>" : ""}</button>`;
 };
 function photosHtml() {
   const fav = N.phfav;
   const list = allPhotos().filter((p) => !fav || p.fav);
   const months = new Map();
-  for (const p of list) months.set(p.date.slice(0, 7), [...(months.get(p.date.slice(0, 7)) ?? []), p]);
-  return `<div class="ev-chips ph-filter"><button class="chip ${!fav ? "on" : ""}" data-act="phfav" data-id="">Tout · ${coll("photos").length}</button><button class="chip ${fav ? "on" : ""}" data-act="phfav" data-id="1">⭐ Favorites</button></div>
-    ${[...months.entries()].map(([m, ps]) => `<section class="phm"><h3>${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)} <small>${ps.length}</small></h3><div class="phg">${ps.map((p) => photoCell(p)).join("")}</div></section>`).join("") || `<p class="empty">${fav ? "Aucune image favorite pour l’instant." : "Pas encore d’image. Ajoute-en avec 📷 sous ta page du jour."}</p>`}`;
+  for (const p of list.filter((x) => x.date)) months.set(p.date.slice(0, 7), [...(months.get(p.date.slice(0, 7)) ?? []), p]);
+  const free = list.filter((x) => !x.date);
+  return `<label class="ph-free-add">📌 Ajouter des images sans jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="" hidden /></label>
+    ${free.length ? `<section class="phm"><h3 style="text-transform:none">📌 Sans jour <small>${free.length}</small></h3><div class="phg">${free.map((p) => photoCell(p)).join("")}</div></section>` : ""}
+    <div class="ev-chips ph-filter"><button class="chip ${!fav ? "on" : ""}" data-act="phfav" data-id="">Tout · ${coll("photos").length}</button><button class="chip ${fav ? "on" : ""}" data-act="phfav" data-id="1">⭐ Favorites</button></div>
+    ${[...months.entries()].map(([m, ps]) => `<section class="phm"><h3>${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)} <small>${ps.length}</small></h3><div class="phg">${ps.map((p) => photoCell(p)).join("")}</div></section>`).join("") || (free.length ? "" : `<p class="empty">${fav ? "Aucune image favorite pour l’instant." : "Pas encore d’image. Ajoute-en avec 📷 sous ta page du jour."}</p>`)}`;
 }
 /** Une image en grand : légende, favorite, souvenirs, date, voir la page, supprimer. */
 function photoSheet(p) {
@@ -2453,13 +2506,13 @@ function photoSheet(p) {
          <label class="evc"><input type="checkbox" name="fav" ${p.fav ? "checked" : ""} /><span>⭐ Favorite</span></label>
          <label class="evc"><input type="checkbox" name="gift" ${p.noGift ? "" : "checked"} /><span>🎁 Dans les souvenirs</span></label>
        </div>
-       <div class="ui-stat"><div>${esc(fmtLong(p.date))}<small>le jour de l’image</small></div><button type="button" class="ui-big" data-act2="phpage" data-id="${p.date}" style="--c:var(--pop5)">📖 Voir la page</button></div>
-       ${uiRows([uiRow("date", "Changer le jour", `<input type="date" name="date" value="${esc(p.date)}" max="${today()}" aria-label="Jour de l’image" />`)])}
+       ${p.date ? `<div class="ui-stat"><div>${esc(fmtLong(p.date))}<small>le jour de l’image</small></div><button type="button" class="ui-big" data-act2="phpage" data-id="${p.date}" style="--c:var(--pop5)">📖 Voir la page</button></div>` : `<p class="fine">📌 Image sans jour</p>`}
+       ${uiRows([uiRow("date", p.date ? "Changer le jour" : "La rattacher à un jour", `<input type="date" name="date" value="${esc(p.date)}" max="${today()}" aria-label="Jour de l’image" /><label class="evc"><input type="checkbox" name="noday" ${p.date ? "" : "checked"} /><span>📌 Sans jour</span></label>`)])}
      </div>`,
     {
       submitLabel: "Enregistrer",
-      sync: (form) => uiSum(form, "date", fmtLong(form.date.value || p.date).replace(/^\S+ /, "")),
-      submit: (f) => put("photos", { ...p, caption: f.caption.trim() || undefined, fav: f.fav ? true : undefined, noGift: f.gift ? undefined : true, date: f.date && f.date <= today() ? f.date : p.date }),
+      sync: (form) => uiSum(form, "date", form.noday.checked || !form.date.value ? "sans jour" : fmtLong(form.date.value).replace(/^\S+ /, "")),
+      submit: (f) => put("photos", { ...p, caption: f.caption.trim() || undefined, fav: f.fav ? true : undefined, noGift: f.gift ? undefined : true, date: f.noday ? "" : f.date && f.date <= today() ? f.date : p.date }),
       del: () => remove("photos", p.id),
     },
   );
@@ -2477,6 +2530,12 @@ function shelfHtml(y) {
     `<div class="shelf">${books.map((b, i) => `<button class="book" data-act="gitembook" data-id="${b.id}" style="--c:var(--pop${(i % 6) + 1});--h:${h(b.text)}%;--i:${i}" title="${esc(b.text)}"><span>${esc(itemLabel(b.text))}</span></button>`).join("")}</div>`,
     "c4",
   );
+}
+/** Journal : afficher un autre jour (sa page, ses images). */
+function openJDay(d) {
+  N.jdate = d >= today() ? null : d;
+  vibrate();
+  render();
 }
 /** « Quoi de neuf » : les dernières nouveautés, une fois, avec de quoi les essayer. */
 function newsHtml() {
@@ -2508,7 +2567,7 @@ async function checkUpdate() {
 /** Souvenir surprise de l'accueil : une image (ou une page) d'un autre jour, à ouvrir comme un cadeau. */
 function giftHtml() {
   const t = today();
-  const photos = coll("photos").filter((p) => p.date < t && !p.noGift);
+  const photos = coll("photos").filter((p) => p.date && p.date < t && !p.noGift);
   const pages = coll("journal").filter((j) => j.date < t && j.text?.trim());
   const days = [...new Set([...photos.map((p) => p.date), ...pages.map((j) => j.date)])].sort();
   if (!days.length) return "";
@@ -3817,9 +3876,9 @@ function logSheet(log, date) {
     },
   );
 }
-function entrySheet(j) {
+function entrySheet(j, date) {
   const isNew = !j;
-  j = j ?? { id: uid(), date: today(), text: "" };
+  j = j ?? { id: uid(), date: date || today(), text: "" };
   const d = new Date(j.date + "T12:00:00");
   openSheet(
     isNew ? "Nouvelle page" : `${WD_SHORT[d.getDay()]}. ${d.getDate()} ${MONTHS_SHORT_FR[d.getMonth()]}`,
@@ -4015,6 +4074,7 @@ $sheet.addEventListener("click", (e) => {
   if (el.dataset.act2 === "phpage") {
     sheetPushed = false;
     closeSheet(true);
+    N.jdate = el.dataset.id && el.dataset.id < today() ? el.dataset.id : null;
     return go({ tab: "plus", more: "journal", jtab: "journal" }, { replace: true });
   }
   if (el.dataset.act2 === "seennow" || el.dataset.act2 === "maintnow") {
@@ -4368,6 +4428,10 @@ $app.addEventListener("click", (e) => {
       else put("journal", { id: uid(), date: day, mood: m, text: "", createdAt: Date.now() });
       return;
     }
+    case "jdate":
+      return openJDay(id);
+    case "journal-day":
+      return entrySheet(coll("journal").filter((j) => j.date === id).sort((a, b) => b.createdAt - a.createdAt)[0], id);
     case "journal-today":
       return entrySheet(coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0]);
     case "epseen": {
@@ -4496,6 +4560,12 @@ $app.addEventListener("click", (e) => {
     case "phfav":
       N.phfav = id === "1";
       return render();
+    case "look-colors-reset": {
+      const st = styleOf();
+      const colors = { ...(LOOK.colors ?? {}) };
+      delete colors[st];
+      return setLook({ colors });
+    }
     case "newsok":
       lsSet("bujo-poche-news", NEWS_ID);
       return render();
@@ -4504,6 +4574,7 @@ $app.addEventListener("click", (e) => {
       vibrate();
       return render();
     case "phpage":
+      N.jdate = id && id < today() ? id : null;
       return go({ tab: "plus", more: "journal", jtab: "journal" });
     case "pickseen": {
       const c = find("deck", id);
@@ -4619,7 +4690,18 @@ $app.addEventListener("input", (e) => {
     render();
   }
 });
+// Mes couleurs : aperçu en direct pendant le choix, enregistrées quand le sélecteur se ferme.
+$app.addEventListener("input", (e) => {
+  const k = e.target.dataset?.lookcolor;
+  if (k) document.documentElement.style.setProperty(`--${k}`, e.target.value);
+});
 $app.addEventListener("change", (e) => {
+  if (e.target.dataset.lookcolor) {
+    const st = styleOf();
+    if (!st) return;
+    return setLook({ colors: { ...(LOOK.colors ?? {}), [st]: { ...(LOOK.colors?.[st] ?? {}), [e.target.dataset.lookcolor]: e.target.value } } });
+  }
+  if (e.target.dataset.actChange === "jdate" && e.target.value) return openJDay(e.target.value);
   if (e.target.dataset.act === "dayphotos") {
     void addDayPhotos(e.target.files, e.target.dataset.day);
     e.target.value = "";
