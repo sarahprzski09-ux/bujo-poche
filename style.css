@@ -1231,3 +1231,51 @@ html.styled .jd-today :is(.jd-margin b, .jd-text h3) { color: #8a3f52 !important
 .cs-l { margin: 0 0 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .sa-pick.on img, .sa-pick.on .sa-ph { outline: 3px solid var(--accent); outline-offset: 2px; }
 .sa-pick.on b::before { content: "✓ "; color: var(--accent); }
+/* Quoi de neuf */
+.nw { margin: 12px 0; padding: 12px 14px; border-radius: 22px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 40%, transparent); }
+.nw-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.nw-head b { font-family: var(--serif); font-weight: 400; font-size: 20px; color: var(--accent); }
+.nw-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 2px; border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; text-align: left; }
+.nw-item span:nth-child(2) { flex: 1; }
+.nw-item .chev { color: var(--muted); }
+/* ---------- Animations douces ---------- */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); }
+/* 1. Changer d'écran : titre depuis un léger flou, contenu en cascade */
+.ph-titles.enter h1 { animation: ph-blur .6s var(--ease-out) both; }
+main.enter > * { animation: ph-rise .55s var(--ease-out) both; }
+main.enter > *:nth-child(2) { animation-delay: .05s; }
+main.enter > *:nth-child(3) { animation-delay: .1s; }
+main.enter > *:nth-child(4) { animation-delay: .15s; }
+main.enter > *:nth-child(5) { animation-delay: .2s; }
+main.enter > *:nth-child(n + 6) { animation-delay: .25s; }
+@keyframes ph-blur { from { opacity: 0; filter: blur(8px); transform: scale(1.04); } }
+@keyframes ph-rise { from { opacity: 0; transform: translateY(14px); } }
+/* 6. Étagère des lectures */
+.shelf { display: flex; align-items: flex-end; gap: 4px; height: 150px; padding: 0 4px; border-bottom: 6px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 2px; overflow-x: auto; scrollbar-width: none; }
+.shelf::-webkit-scrollbar { display: none; }
+.book { flex: 0 0 26px; height: var(--h); border: 0; padding: 0; border-radius: 4px 4px 1px 1px; background: var(--c); box-shadow: inset -4px 0 0 rgba(0, 0, 0, .12), inset 3px 0 0 rgba(255, 255, 255, .25); transform-origin: bottom; animation: book-up .7s var(--spring) both; animation-delay: calc(var(--i) * .06s); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.book span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; font-weight: 700; color: rgba(0, 0, 0, .65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 92%; }
+@keyframes book-up { from { transform: scaleY(0); } }
+/* 7. Glisser une tâche */
+li.row:has(.tick[data-act="todo"]), .mo-todo { touch-action: pan-y; position: relative; transition: transform .45s var(--spring); }
+li.row.swiping, .mo-todo.swiping { transition: none; }
+.mo-todo[data-sw="done"], li.row[data-sw="done"] { box-shadow: inset 0 0 0 999px color-mix(in srgb, #3fbf7f calc(var(--sw, 0) * 35%), transparent); }
+.mo-todo[data-sw="later"], li.row[data-sw="later"] { box-shadow: inset 0 0 0 999px color-mix(in srgb, #f2b54a calc(var(--sw, 0) * 35%), transparent); }
+/* 8. Coche pailletée */
+.tick.on span { animation: tick-pop .35s var(--spring); }
+@keyframes tick-pop { from { transform: scale(.6); } }
+.spark { position: fixed; z-index: 99; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; pointer-events: none; animation: spark .7s var(--ease-out) forwards; }
+@keyframes spark { to { transform: translate(var(--x), var(--y)) scale(.2); opacity: 0; } }
+/* 9. Les anneaux se remplissent */
+.rg-on { animation: ring-fill 1.3s var(--ease-out) .15s both; }
+@keyframes ring-fill { from { stroke-dasharray: 0 999; } }
+/* 10. Lumières douces */
+.lights-layer { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.lights-layer i { position: absolute; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c) 70%, transparent), transparent 70%); opacity: .35; filter: blur(4px); animation: lt-float var(--d) ease-in-out infinite alternate; }
+@keyframes lt-float { to { transform: translate(var(--x), var(--y)); } }
+html.lights #app { position: relative; z-index: 1; }
+html:not(.lights) .lights-layer { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ph-titles.enter h1, main.enter > *, .book, .tick.on span, .rg-on, .lights-layer i { animation: none !important; }
+  .spark { display: none; }
+}

@@ -6,6 +6,9 @@ import { taskReminders } from "./task-reminders.js";
 import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+// Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
+const APP_VERSION = "bujo-poche-v65";
+const NEWS_ID = "2026-12-28b";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
 const CAN_SCAN = NATIVE && !!window.Capacitor?.isPluginAvailable?.("CapacitorBarcodeScanner");
@@ -469,6 +472,18 @@ function applyTheme() {
   const html = document.documentElement;
   const r = html.style;
   html.dataset.style = st || "carnet";
+  // Lumières douces qui flottent derrière l'appli (au choix dans Apparence).
+  html.classList.toggle("lights", LOOK.lights === "1");
+  if (LOOK.lights === "1" && !document.querySelector(".lights-layer")) {
+    const l = document.createElement("div");
+    l.className = "lights-layer";
+    l.setAttribute("aria-hidden", "true");
+    l.innerHTML = Array.from({ length: 12 }, (_, i) => {
+      const sz = 60 + ((i * 37) % 110);
+      return `<i style="width:${sz}px;height:${sz}px;left:${(i * 53) % 100}%;top:${(i * 29 + 7) % 100}%;--c:var(--pop${(i % 6) + 1});--d:${9 + (i % 5) * 2}s;--x:${((i % 3) - 1) * 40}px;--y:${((i % 4) - 1.5) * 30}px"></i>`;
+    }).join("");
+    document.body.prepend(l);
+  }
   html.classList.toggle("styled", !!st);
   if (st) {
     for (const k of ["--bg", "--surface", "--ink", "--muted", "--accent", "--accent-text", "--line", "--pop1", "--pop2", "--pop3", "--pop4", "--pop5", "--pop6"]) r.removeProperty(k);
@@ -495,6 +510,7 @@ function setLook(p) {
 }
 function viewLook() {
   const all = S.data?.prefs?.themes ?? [];
+  const ambiance = section("Ambiance", `<div class="lk-row"><button class="lk ${LOOK.lights === "1" ? "on" : ""}" data-act="look" data-k="lights" data-v="${LOOK.lights === "1" ? "" : "1"}">✨ Lumières douces en fond</button></div><p class="fine">Des lumières floues qui flottent lentement derrière l’appli.</p>`, "c5");
   const chip = (k, v, label, on, style = "") => `<button class="lk ${on ? "on" : ""}" data-act="look" data-k="${k}" data-v="${esc(String(v))}" style="${style}">${label}</button>`;
   const sw = (t) => `<span class="lk-sw">${[t.bg, t.accent, t.pops?.[1], t.pops?.[2]].map((c) => `<i style="background:${esc(c ?? "")}"></i>`).join("")}</span>`;
   const light = all.filter((t) => !t.dark);
@@ -510,6 +526,7 @@ function viewLook() {
         <p>Café en terrasse, marché au soleil. Les séances de l’après-midi étaient douces.</p>
         <div class="chips"><span class="chip" style="--c:var(--pop1)">Courses</span><span class="chip" style="--c:var(--pop3)">The Bear</span><span class="chip" style="--c:var(--pop5)">Journal</span></div>
       </section>
+      ${ambiance}
       ${section(
         "Style",
         `<div class="lk-styles">${STYLES.map(([k, l, d, c]) => `<button class="lk-style ${styleOf() === k ? "on" : ""}" data-act="look" data-k="style" data-v="${k}"><span class="lk-sw">${c.map((x) => `<i style="background:${x}"></i>`).join("")}</span><b>${l}</b><small>${d}</small></button>`).join("")}</div>`,
@@ -680,6 +697,12 @@ function renderScreen() {
       if (on && on.offsetLeft + on.offsetWidth > el.clientWidth) el.scrollLeft = on.offsetLeft - 16;
     }
   });
+  // Nouvel écran : le titre arrive depuis un léger flou, le contenu monte en cascade.
+  if (where !== hsWhere) {
+    const m = $app.querySelector("main");
+    if (m) (m.classList.remove("enter"), void m.offsetWidth, m.classList.add("enter"));
+    $app.querySelector(".ph-titles")?.classList.add("enter");
+  }
   hsWhere = where;
   if (keep) {
     const el = $app.querySelector(`[data-k="${keep.k}"]`);
@@ -840,6 +863,21 @@ function setMoment(id, k) {
   patch("todos", id, { pos });
 }
 /** Petite fête quand un moment (ou la journée) est bouclé. */
+/** Petites paillettes qui partent de la case cochée. */
+function sparkle(el) {
+  if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r = el.getBoundingClientRect();
+  const cols = ["var(--pop1)", "var(--pop2)", "var(--pop3)", "var(--pop4)", "var(--accent)", "#fff"];
+  for (let i = 0; i < 14; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = 24 + Math.random() * 30;
+    const s = document.createElement("i");
+    s.className = "spark";
+    s.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;background:${cols[i % cols.length]};--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d}px`;
+    document.body.append(s);
+    setTimeout(() => s.remove(), 800);
+  }
+}
 function celebrate(id) {
   const td = find("todos", id);
   if (!td?.done || !td.day || td.day > today()) return;
@@ -1981,6 +2019,7 @@ function viewPlus() {
         <textarea class="hm-jtext" data-k="home-journal" rows="3" placeholder="Pas encore écrit aujourd’hui. Comment ça va ?">${esc(mine?.text ?? "")}</textarea>
         <div class="hm-jfoot">${PASTE_BTN('textarea[data-k="home-journal"]')}<small class="hm-jsaved" id="hm-jsaved"></small></div>
       </section>
+      ${newsHtml()}
       ${giftHtml()}
       ${section(
         `À faire <button class="link hm-all" data-act="tab" data-id="jour">tout voir ›</button>`,
@@ -2424,6 +2463,47 @@ function photoSheet(p) {
       del: () => remove("photos", p.id),
     },
   );
+}
+/** L'étagère des lectures de l'année : chaque livre lu monte, dans l'ordre où il a été fini. */
+function shelfHtml(y) {
+  const lists = new Set(coll("lists").filter((l) => l.source === "livre").map((l) => l.id));
+  const books = coll("listItems")
+    .filter((i) => lists.has(i.listId) && i.doneAt?.startsWith(y) && isFinished(find("lists", i.listId), i.status))
+    .sort((a, b) => a.doneAt.localeCompare(b.doneAt));
+  if (!books.length) return "";
+  const h = (t) => 58 + ([...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 38);
+  return section(
+    `📚 Mes lectures de ${y} <small>${books.length} livre${books.length > 1 ? "s" : ""}</small>`,
+    `<div class="shelf">${books.map((b, i) => `<button class="book" data-act="gitembook" data-id="${b.id}" style="--c:var(--pop${(i % 6) + 1});--h:${h(b.text)}%;--i:${i}" title="${esc(b.text)}"><span>${esc(itemLabel(b.text))}</span></button>`).join("")}</div>`,
+    "c4",
+  );
+}
+/** « Quoi de neuf » : les dernières nouveautés, une fois, avec de quoi les essayer. */
+function newsHtml() {
+  if (lsGet("bujo-poche-news") === NEWS_ID) return "";
+  const item = (icon, txt, act, id = "") => `<button class="nw-item" data-act="${act}" ${id ? `data-id="${id}"` : ""}><span>${icon}</span><span>${txt}</span><span class="chev">›</span></button>`;
+  return `<section class="nw"><div class="nw-head"><b>✨ Quoi de neuf</b><button class="link" data-act="newsok">OK, vu</button></div>
+    ${item("➕", "Le + du milieu : écris « dentiste samedi 14h » ou choisis une tuile", "quickadd")}
+    ${item("🎬", "J’ai vu / lu : cherche et choisis le bon film, la bonne série ou le bon livre", "consumed")}
+    ${item("📷", "Des images pour chaque jour, sous ta page du journal", "more", "journal-page")}
+    ${item("👉", "Glisse une tâche : à droite c’est fait, à gauche c’est pour demain", "tab", "jour")}
+    ${item("✨", "Des lumières douces en fond (Apparence)", "more", "look")}
+  </section>`;
+}
+/** Une version plus récente est en ligne : on recharge (pas pendant une saisie ni une fenêtre ouverte). */
+async function checkUpdate() {
+  if (!navigator.onLine) return;
+  try {
+    const txt = await (await fetch(`sw.js?v=${Date.now()}`, { cache: "no-store" })).text();
+    const v = txt.match(/const CACHE = "([^"]+)"/)?.[1];
+    if (!v || v === APP_VERSION) return;
+    if (!$sheet.hidden || typingHere()) return;
+    (await navigator.serviceWorker?.getRegistration?.())?.update?.().catch(() => {});
+    toast("✨ Nouvelle version de Bujo : mise à jour…");
+    setTimeout(() => location.reload(), 900);
+  } catch {
+    // pas de réseau : on réessaiera
+  }
 }
 /** Souvenir surprise de l'accueil : une image (ou une page) d'un autre jour, à ouvrir comme un cadeau. */
 function giftHtml() {
@@ -3361,6 +3441,7 @@ function viewYear() {
         }).join("");
         return section(`🖼️ ${y} en images <small>${ps.length} · ${new Set(ps.map((p) => p.date)).size} jours</small>`, `<div class="phyg">${cells}</div>`, "c5");
       })()}
+      ${shelfHtml(y)}
       ${section("Humeur, mois par mois", `<div class="my-moods">${moodRow}</div><p class="fine center">Touche un mois pour voir son bilan.</p>`, "c2")}
       ${marks ? section("États du jour", marks, "c6") : ""}
       ${screenStatsHtml(inY, "cette année")}
@@ -3961,6 +4042,58 @@ $sheet.addEventListener("click", (e) => {
   else if (el.dataset.act2 === "logout" && confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.")) forgetAll();
 });
 
+// ---------- Glisser une tâche : à droite = faite, à gauche = demain ----------
+let swp = null;
+$app.addEventListener("pointerdown", (e) => {
+  const row = e.target.closest("li.row, .mo-todo");
+  const tk = row?.querySelector('.tick[data-act="todo"]');
+  if (!tk || e.target.closest("button, input, a") || e.button > 0) return;
+  swp = { row, id: tk.dataset.id, x: e.clientX, y: e.clientY, dx: 0, on: false, pid: e.pointerId };
+});
+$app.addEventListener("pointermove", (e) => {
+  if (!swp || e.pointerId !== swp.pid) return;
+  const dx = e.clientX - swp.x;
+  const dy = e.clientY - swp.y;
+  if (!swp.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return void (swp = null); // on fait défiler la page
+    if (Math.abs(dx) < 12) return;
+    swp.on = true;
+    swp.row.setPointerCapture?.(e.pointerId);
+    swp.row.classList.add("swiping");
+  }
+  swp.dx = dx;
+  swp.row.style.transform = `translateX(${dx}px)`;
+  swp.row.dataset.sw = dx > 0 ? "done" : "later";
+  swp.row.style.setProperty("--sw", Math.min(1, Math.abs(dx) / 110).toFixed(2));
+});
+const swipeEnd = () => {
+  if (!swp) return;
+  const { row, id, dx, on } = swp;
+  swp = null;
+  if (!on) return;
+  row.classList.remove("swiping");
+  const x = find("todos", id);
+  if (Math.abs(dx) > 100 && x) {
+    row.style.transform = `translateX(${dx > 0 ? 110 : -110}%)`;
+    vibrate();
+    setTimeout(() => {
+      if (dx > 0) {
+        if (!x.done) sparkle(row.querySelector(".tick"));
+        patch("todos", id, { done: !x.done, doneAt: !x.done ? today() : undefined });
+        celebrate(id);
+      } else {
+        patch("todos", id, { day: addDays(today(), 1), pos: undefined });
+        toast("→ Passée à demain");
+      }
+    }, 180);
+  } else {
+    row.style.transform = "";
+    delete row.dataset.sw;
+  }
+};
+$app.addEventListener("pointerup", swipeEnd);
+$app.addEventListener("pointercancel", swipeEnd);
+
 // ---------- Glisser une tâche dans le fil de la journée ----------
 $app.addEventListener("pointerdown", (e) => {
   const handle = e.target.closest(".fl-drag");
@@ -4207,7 +4340,7 @@ $app.addEventListener("click", (e) => {
     // Aujourd'hui
     case "todo": {
       const x = find("todos", id);
-      if (x) (vibrate(), patch("todos", id, { done: !x.done, doneAt: !x.done ? t : undefined }), celebrate(id));
+      if (x) (vibrate(), !x.done && sparkle(el), patch("todos", id, { done: !x.done, doneAt: !x.done ? t : undefined }), celebrate(id));
       return;
     }
     case "deltodo":
@@ -4329,7 +4462,7 @@ $app.addEventListener("click", (e) => {
     case "item": {
       if (N.editing) return checkItemSheet(find("listItems", id));
       const x = find("listItems", id);
-      if (x) (vibrate(), patch("listItems", id, { done: !x.done }));
+      if (x) (vibrate(), !x.done && el.classList.contains("tick") && sparkle(el), patch("listItems", id, { done: !x.done }));
       return;
     }
     case "delitem":
@@ -4362,6 +4495,9 @@ $app.addEventListener("click", (e) => {
       return photoSheet(find("photos", id));
     case "phfav":
       N.phfav = id === "1";
+      return render();
+    case "newsok":
+      lsSet("bujo-poche-news", NEWS_ID);
       return render();
     case "opengift":
       lsSet("bujo-poche-gift", today());
@@ -4397,6 +4533,10 @@ $app.addEventListener("click", (e) => {
       const n = GMORE.list === N.list && GMORE.f === f ? GMORE.n : 40;
       Object.assign(GMORE, { list: N.list, f, n: n + 40 });
       return render();
+    }
+    case "gitembook": {
+      const it = find("listItems", id);
+      return it && galleryItemSheet(find("lists", it.listId), it);
     }
     case "gitem":
       return isGiftList(find("lists", N.list)) ? giftItemSheet(find("lists", N.list), find("listItems", id)) : galleryItemSheet(find("lists", N.list), find("listItems", id));
@@ -4697,7 +4837,8 @@ async function start() {
   history.replaceState({ bujo: navSnap(), idx: 0 }, "");
   openFromShortcut();
   if (S.key) sync();
-  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && sync());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && (sync(), void checkUpdate()));
+  setTimeout(() => void checkUpdate(), 4000);
   window.addEventListener("online", () => sync());
   setInterval(() => document.visibilityState === "visible" && sync(), 30000);
 }
