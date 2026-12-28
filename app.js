@@ -2999,7 +2999,7 @@ function consumedSheet() {
         uiShow(bk, !!(l && SEARCHABLE[l.source] && txt.length >= 2 && !VIDEO_LINK.test(txt) && !known?.image && !known?.bingers));
         if (l && SEARCHABLE[l.source]) form.querySelector("[data-bkname]").textContent = SEARCHABLE[l.source];
         // Une autre liste, ou un autre titre tapé : la recherche d'avant ne vaut plus.
-        if (CS.ask && (ch?.name === "list" || (ch?.name === "text" && fold(txt) !== fold(CS.q)))) csReset(form);
+        if ((CS.ask || CS.local) && (ch?.name === "list" || (ch?.name === "text" && fold(txt) !== fold(CS.q)))) csReset(form);
         uiSum(form, "min", form.min.value ? minLabel(Number(form.min.value)) : "facultatif");
         uiSay(form, `Ajouter · ${(l ? finalOf(l) : "vu").toLowerCase()} ${dayLong(day)}`);
       },
@@ -3014,7 +3014,8 @@ function consumedSheet() {
         const minutes = Number(f.min) || undefined;
         const rating = Number(f.rating) || undefined;
         // La fiche choisie dans les résultats (titre, année, affiche, Bingers).
-        const pick = f.chosen ? find("deck", f.chosen) : null;
+        const loc = f.chosen?.startsWith("L") && Array.isArray(CS.local) ? CS.local[Number(f.chosen.slice(1))] : null;
+        const pick = loc ? { title: loc.title, meta: loc.meta, ref: loc.ref, bingers: loc.bingers, image: loc.img || undefined } : f.chosen ? find("deck", f.chosen) : null;
         const name = pick?.title || text;
         const it = coll("listItems").find((i) => i.listId === l.id && ((pick?.bingers && i.bingers === pick.bingers) || fold(i.text) === fold(name) || fold(i.text) === fold(text)));
         const fiche = pick ? { text: pick.title, ...(pick.meta ? { meta: pick.meta } : {}), ...(pick.ref ? { ref: pick.ref } : {}), ...(pick.bingers ? { bingers: pick.bingers } : {}), ...(pick.image ? { image: pick.image } : {}) } : {};
@@ -3030,6 +3031,7 @@ function consumedSheet() {
         }
         csStop();
         CS.ask = null;
+        CS.local = null;
         vibrate();
         const when = dayLong(d);
         toast(isLink ? `▶️ Vidéo ajoutée (${when}) : l’ordinateur trouvera son titre et sa durée` : `✓ « ${name} » : ${finalOf(l).toLowerCase()} ${when}`);
@@ -3037,8 +3039,66 @@ function consumedSheet() {
     },
   );
 }
-// Recherche de la fiche dans la fenêtre « J'ai vu / lu » : l'ordinateur cherche, on choisit ici dès que ça arrive.
-const CS = { ask: null, q: "", timer: 0, until: 0 };
+// Recherche de la fiche dans la fenêtre « J'ai vu / lu ».
+// Appli Android : le téléphone cherche lui-même (Bingers, base des livres). Sinon : l'ordinateur cherche, on choisit dès que ça arrive.
+const CS = { ask: null, q: "", timer: 0, until: 0, local: null, src: "", err: "" };
+const NATIVE_HTTP = NATIVE && !!window.Capacitor?.isPluginAvailable?.("CapacitorHttp");
+/** Requête faite par Android (pas de blocage des sites) : JSON, ou image en « data: ». */
+async function nhttp(url, { headers = {}, image = false } = {}) {
+  const r = await plug("CapacitorHttp").request({ url, method: "GET", headers: { Accept: image ? "image/*" : "application/json", ...headers }, responseType: image ? "blob" : "json", connectTimeout: 15000, readTimeout: 20000 });
+  if (r.status >= 400) throw Object.assign(new Error(r.status === 401 ? "Clé Bingers refusée" : r.status === 429 ? "Bingers demande de patienter un peu" : `Erreur ${r.status}`), { status: r.status });
+  if (!image) return typeof r.data === "string" ? JSON.parse(r.data || "{}") : r.data;
+  const h = r.headers ?? {};
+  const ct = h["Content-Type"] || h["content-type"] || "image/jpeg";
+  return typeof r.data === "string" ? (r.data.startsWith("data:") ? r.data : `data:${ct};base64,${r.data}`) : "";
+}
+const canSearchHere = (source) => NATIVE_HTTP && (source === "livre" || !!S.data?.prefs?.bingers?.token);
+/** Chercher depuis le téléphone : films et séries dans Bingers, livres dans Open Library (puis Google Livres). */
+async function phoneSearch(source, q) {
+  if (source === "film" || source === "serie") {
+    const kind = source === "film" ? "movie" : "show";
+    const u = `https://api.bingers.app/v1/search?${new URLSearchParams({ q, kind, limit: "8", lang: "fr" })}`;
+    const d = await nhttp(u, { headers: { Authorization: `Bearer ${S.data.prefs.bingers.token}` } });
+    return (d.items ?? []).map((x) => ({
+      title: x.title,
+      meta: [x.year, x.original_title, (x.genres ?? []).slice(0, 2).join(", ")].filter(Boolean).join(" · "),
+      ref: x.ids?.tmdb ? `https://www.themoviedb.org/${kind === "movie" ? "movie" : "tv"}/${x.ids.tmdb}` : x.url ?? undefined,
+      bingers: x.id,
+      imageUrl: x.poster ?? undefined,
+    }));
+  }
+  const ol = await nhttp(`https://openlibrary.org/search.json?${new URLSearchParams({ q, limit: "8", fields: "key,title,author_name,first_publish_year,cover_i" })}`);
+  const books = (ol.docs ?? []).map((d) => ({
+    title: d.title,
+    meta: [(d.author_name ?? []).slice(0, 2).join(", "), d.first_publish_year].filter(Boolean).join(" · "),
+    ref: d.key ? `https://openlibrary.org${d.key}` : undefined,
+    imageUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : undefined,
+  }));
+  if (books.length) return books;
+  const gb = await nhttp(`https://www.googleapis.com/books/v1/volumes?${new URLSearchParams({ q, maxResults: "8", langRestrict: "fr" })}`);
+  return (gb.items ?? []).map((v) => ({
+    title: v.volumeInfo?.title,
+    meta: [(v.volumeInfo?.authors ?? []).slice(0, 2).join(", "), v.volumeInfo?.publishedDate?.slice(0, 4)].filter(Boolean).join(" · "),
+    ref: v.volumeInfo?.infoLink,
+    imageUrl: v.volumeInfo?.imageLinks?.thumbnail?.replace(/^http:/, "https:"),
+  })).filter((x) => x.title);
+}
+/** Petite affiche (300 px) à partir d'une image « data: ». */
+function smallPoster(src) {
+  return new Promise((res) => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 300 / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(im.naturalWidth * k));
+      c.height = Math.max(1, Math.round(im.naturalHeight * k));
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      res(c.toDataURL("image/jpeg", 0.78));
+    };
+    im.onerror = () => res("");
+    im.src = src;
+  });
+}
 function csStop() {
   clearInterval(CS.timer);
   CS.timer = 0;
@@ -3046,6 +3106,8 @@ function csStop() {
 function csReset(form) {
   if (CS.ask) remove("deck", [CS.ask, ...resultsOf(CS.ask).map((x) => x.id)]);
   CS.ask = null;
+  CS.local = null;
+  CS.err = "";
   CS.q = "";
   csStop();
   if (form) {
@@ -3056,9 +3118,17 @@ function csReset(form) {
     if (go) go.hidden = false;
   }
 }
+const csCard = (c, val, chosen, src) =>
+  `<button type="button" class="sa-pick ${chosen === val ? "on" : ""}" data-act2="cpick" data-id="${val}">${c.img ? `<img src="${c.img}" alt="" loading="lazy" />` : `<span class="sa-ph">${src === "livre" ? "📚" : src === "serie" ? "📺" : "🎬"}</span>`}<b>${esc(c.title)}</b>${c.meta ? `<small>${esc(c.meta)}</small>` : ""}</button>`;
 function csDraw() {
   const form = $sheet.querySelector("form");
   const box = form?.querySelector("[data-csres]");
+  if (box && CS.local) {
+    if (CS.local === "wait") return void (box.innerHTML = `<p class="cs-wait">⏳ Recherche de « ${esc(CS.q)} »…</p>`);
+    if (!CS.local.length) return void (box.innerHTML = `<p class="cs-wait">${CS.err ? `⚠️ ${esc(CS.err)}. ` : "Rien trouvé. "}Tu peux ajouter le titre tel quel.</p>`);
+    const chosen = form.chosen.value;
+    return void (box.innerHTML = `<p class="cs-l">Choisis le bon :</p><div class="sa-res">${CS.local.map((c, i) => csCard(c, `L${i}`, chosen, CS.src)).join("")}</div>`);
+  }
   if (!box || !CS.ask) return csStop();
   const a = find("deck", CS.ask);
   const res = resultsOf(CS.ask);
@@ -3070,19 +3140,38 @@ function csDraw() {
   csStop();
   if (!res.length) return void (box.innerHTML = `<p class="cs-wait">${esc(a.note || "Rien trouvé.")} Tu peux ajouter le titre tel quel.</p>`);
   const chosen = form.chosen.value;
-  box.innerHTML = `<p class="cs-l">Choisis le bon :</p><div class="sa-res">${res
-    .map((c) => {
-      const img = phUrl(c.image);
-      return `<button type="button" class="sa-pick ${chosen === c.id ? "on" : ""}" data-act2="cpick" data-id="${c.id}">${img ? `<img src="${img}" alt="" loading="lazy" />` : `<span class="sa-ph">${src === "livre" ? "📚" : src === "serie" ? "📺" : "🎬"}</span>`}<b>${esc(c.title)}</b>${c.meta ? `<small>${esc(c.meta)}</small>` : ""}</button>`;
-    })
-    .join("")}</div>`;
+  box.innerHTML = `<p class="cs-l">Choisis le bon :</p><div class="sa-res">${res.map((c) => csCard({ ...c, img: phUrl(c.image) }, c.id, chosen, src)).join("")}</div>`;
+}
+/** Recherche faite par le téléphone lui-même : résultats tout de suite, affiches chargées ensuite. */
+async function csLocal(form, source, q) {
+  Object.assign(CS, { local: "wait", q, src: source, err: "" });
+  form.querySelector(".cs-go").hidden = true;
+  csDraw();
+  let list = [];
+  try {
+    list = (await phoneSearch(source, q)).slice(0, 8);
+  } catch (e) {
+    CS.err = String(e?.message || e);
+  }
+  if (CS.q !== q) return; // une autre recherche entre-temps
+  CS.local = list;
+  csDraw();
+  await Promise.all(
+    list.map(async (c) => {
+      if (!c.imageUrl) return;
+      const raw = await nhttp(c.imageUrl, { image: true }).catch(() => "");
+      c.img = raw ? await smallPoster(raw) : "";
+      if (CS.local === list) csDraw();
+    }),
+  );
 }
 /** Lance la recherche, puis regarde toutes les 4 s si l'ordinateur a répondu (2 minutes au plus). */
 function csStart(form) {
   const l = find("lists", uiVal(form, "list"));
   const q = form.text.value.trim();
   if (!l || !SEARCHABLE[l.source] || q.length < 2) return;
-  if (CS.ask) csReset(form);
+  if (CS.ask || CS.local) csReset(form);
+  if (canSearchHere(l.source)) return void csLocal(form, l.source, q);
   const id = uid();
   put("deck", { id, key: `ask:${id}`, source: l.source, title: q, reason: "recherche", state: "ask", createdAt: Date.now() });
   Object.assign(CS, { ask: id, q, until: Date.now() + 120_000 });
@@ -3368,7 +3457,7 @@ function openSheet(title, body, { submit, del, submitLabel = "Enregistrer", sync
 }
 function closeSheet(fromPop = false) {
   // Fenêtre « J'ai vu / lu » fermée sans ajouter : la recherche lancée est retirée.
-  if (CS.ask) csReset();
+  if (CS.ask || CS.local) csReset();
   $sheet.hidden = true;
   $sheet.innerHTML = "";
   document.body.classList.remove("sheet-open");
@@ -3833,8 +3922,9 @@ $sheet.addEventListener("click", (e) => {
   if (el.dataset.act2 === "csearch") return csStart(el.closest("form"));
   if (el.dataset.act2 === "cpick") {
     const form = el.closest("form");
-    const c = find("deck", el.dataset.id);
-    form.chosen.value = form.chosen.value === el.dataset.id ? "" : el.dataset.id;
+    const v = el.dataset.id;
+    const c = v.startsWith("L") ? CS.local?.[Number(v.slice(1))] : find("deck", v);
+    form.chosen.value = form.chosen.value === v ? "" : v;
     if (form.chosen.value && c) form.text.value = c.title;
     CS.q = form.text.value.trim();
     vibrate();
