@@ -7,8 +7,8 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v66";
-const NEWS_ID = "2026-12-28b";
+const APP_VERSION = "bujo-poche-v69";
+const NEWS_ID = "2026-12-28c";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
 const CAN_SCAN = NATIVE && !!window.Capacitor?.isPluginAvailable?.("CapacitorBarcodeScanner");
@@ -2049,39 +2049,93 @@ function viewPlus() {
   const hmMore = openT.length - hmTodos.length;
   const tile = (attrs, icon, name, c, sub, wide = false) =>
     `<button class="hm-tile${wide === "full" ? " full" : wide ? " wide" : ""}" ${attrs} style="--c:var(--pop${c})"><span class="hm-ic">${icon}</span><span><b>${name}</b><small>${sub}</small></span></button>`;
+  // ---- Les blocs de l'accueil (ordre et affichage réglables avec « ✎ Organiser ») ----
+  const mon = addDays(t, -6);
+  const week = `<nav class="hw-week">${Array.from({ length: 7 }, (_, i) => addDays(mon, i))
+    .map((dd) => {
+      const w = coll("journal").some((j) => j.date === dd && (j.text?.trim() || j.mood)) || coll("photos").some((x) => x.date === dd);
+      const wd = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"][dateOf(dd).getDay()];
+      return `<button class="jb ${dd === t ? "on today" : ""}" data-act="hjday" data-id="${dd}" aria-label="${esc(fmtDay(dd))}"><small>${wd}</small><b>${Number(dd.slice(8))}</b><i>${w ? "●" : ""}</i></button>`;
+    })
+    .join("")}</nav>`;
+  const pics = dayPhotos(t);
+  const jour = `<section class="hj-hero">
+      <span class="hj-sun" aria-hidden="true"></span>
+      <button class="hj-head" data-act="more" data-id="journal-page"><b>${mine?.text?.trim() ? "Ma page du jour" : "Comment ça va&nbsp;?"}</b><small>${mine?.text?.trim() ? "ouvrir ma page ›" : "Une ligne suffit, ou une photo."}</small></button>
+      <textarea class="hm-jtext hj-text" data-k="home-journal" rows="3" placeholder="Écris ici…">${esc(mine?.text ?? "")}</textarea>
+      <div class="hj-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}" aria-label="Humeur ${i + 1}">${m}</button>`).join("")}</div>
+      <div class="hj-acts">${PASTE_BTN('textarea[data-k="home-journal"]')}<label class="hj-btn" aria-label="Ajouter des photos du jour">📷 Photo<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label><small class="hm-jsaved" id="hm-jsaved"></small></div>
+      ${pics.length ? `<div class="hm-pics">${pics.slice(-8).map((ph) => { const u = phUrl(ph.src); return `<button class="hm-pic" data-act="photo" data-id="${ph.id}">${u ? `<img src="${u}" alt="" loading="lazy" />` : "🖼️"}</button>`; }).join("")}</div>` : ""}
+    </section>`;
+  const evs = eventsBetween(t, t).filter((x) => x.ev.kind !== "travail").sort((a, b) => (a.ev.start || "").localeCompare(b.ev.start || ""));
+  const card = (inner, c, attrs = "") => `<div class="hc-card" style="--c:var(--pop${c})" ${attrs}>${inner}</div>`;
+  const cards = [
+    ...evs.map(({ ev }) => card(`<button class="hc-main" data-act="event" data-id="${ev.id}"><b>${esc(ev.title)}</b><small>${ev.start ? esc(ev.start) + (ev.end ? ` – ${esc(ev.end)}` : "") : "toute la journée"}</small></button><em>rendez-vous</em>`, 5)),
+    ...hmTodos.map((x) => card(`<div class="hc-main">${tick(x.done, "todo", x.id)}<b data-act="todotext" data-id="${x.id}">${esc(x.text)}</b></div><em>${x.day && x.day < t ? "en retard" : "tâche"}</em>`, 4)),
+    card(`<button class="hc-main hc-add" data-act="qago" data-id="tache"><b>＋</b><small>une tâche</small></button>`, 3),
+  ].join("");
+  const auj = `<section class="hc-block"><div class="hc-title"><h2>Aujourd’hui</h2><button class="link" data-act="tab" data-id="agenda">agenda ›</button></div>
+      <div class="hc-row">${cards}</div>${hmMore ? `<button class="link hc-more" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} tâche${hmMore > 1 ? "s" : ""} ›</button>` : ""}</section>`;
+  const chip = (attrs, icon, label, sub = "") => `<button class="hr-chip" ${attrs}><i>${icon}</i><span>${label}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
+  const raccourcis = `<section class="hr-block"><div class="hr-row">
+      ${chip('data-act="qago" data-id="vu"', "🎬", "J’ai vu / lu")}
+      ${chip('data-act="qago" data-id="activite"', "⏱️", "Activité", mins ? fmtMin(mins) : "")}
+      ${chip('data-act="cyclesheet"', "🩸", "Cycle", "")}
+      ${chip('data-act="tab" data-id="listes"', "🛒", "Courses & listes")}
+      ${chip('data-act="tab" data-id="ecrans"', "📺", "Séries", showsT ? `${showsT} à voir` : "")}
+      ${chip('data-act="more" data-id="projets"', "🎨", "Projets", projects ? String(projects) : "")}
+      ${chip('data-act="more" data-id="appart"', "🏠", "Appart", due ? `${due} à faire` : "")}
+      ${chip('data-act="more" data-id="mois"', "🌙", "Mon mois")}
+      ${chip('data-act="more" data-id="annee"', "📚", "Mon année")}
+    </div></section>`;
+  const afaire = section(
+    `À faire <button class="link hm-all" data-act="tab" data-id="jour">tout voir ›</button>`,
+    `<ul class="rows">${hmTodos.map(todoRow).join("") || `<li class="empty">Rien à faire 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…")}`,
+    "c3 hm-todo",
+  );
+  const B = { semaine: week, jour, aujourdhui: auj, raccourcis, souvenir: giftHtml(), vu: consumedHtml(), afaire };
+  const L = homeLayout();
   return {
     title: `${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"} ✦`,
     script: fmtDay(t),
-    cls: "hm",
-    body: `
-      <section class="hm-hero hm-journal">
-        <button class="hm-jhead" data-act="more" data-id="journal-page"><small>ta page du jour</small><span class="hm-jopen">ouvrir ma page ›</span></button>
-        <textarea class="hm-jtext" data-k="home-journal" rows="3" placeholder="Pas encore écrit aujourd’hui. Comment ça va ?">${esc(mine?.text ?? "")}</textarea>
-        <div class="hm-jfoot">${PASTE_BTN('textarea[data-k="home-journal"]')}<small class="hm-jsaved" id="hm-jsaved"></small></div>
-      </section>
+    cls: "hm hm2",
+    body: `<button class="hm-org" data-act="homeorg">✎ Organiser</button>
       ${newsHtml()}
-      ${giftHtml()}
-      ${section(
-        `À faire <button class="link hm-all" data-act="tab" data-id="jour">tout voir ›</button>`,
-        `<ul class="rows">${hmTodos.map(todoRow).join("") || `<li class="empty">Rien à faire 🎉</li>`}</ul>${hmMore ? `<button class="link" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} ›</button>` : ""}${addForm("addtodo", "Ajouter une tâche…", "todo-home")}`,
-        "c3 hm-todo",
-      )}
-      ${consumedHtml()}
-      <div class="hm-grid">
-        ${tile('data-act="more" data-id="journal"', ICONS.journal, "Journal", 6, pages ? `${pages} page${pages > 1 ? "s" : ""}` : "écrire une page", true)}
-        ${tile('data-act="more" data-id="journee"', svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), "Ma journée", 4, mins ? `${fmtMin(mins)} notées` : logsT ? `${logsT} activité${logsT > 1 ? "s" : ""}` : "noter mes activités")}
-        ${tile('data-act="tab" data-id="ecrans"', ICONS.ecrans, "Séries & films", 5, showsT ? `${showsT} épisode${showsT > 1 ? "s" : ""} à voir` : "à regarder")}
-        ${tile('data-act="tab" data-id="agenda"', ICONS.agenda, "Agenda", 2, eventsT ? `${eventsT} aujourd’hui` : "rendez-vous")}
-        ${tile('data-act="tab" data-id="listes"', ICONS.listes, "Listes", 1, listsT ? `${listsT} liste${listsT > 1 ? "s" : ""}` : "courses & envies")}
-        ${tile('data-act="tab" data-id="jour"', ICONS.jour, "À faire", 4, todosT ? `${todosT} tâche${todosT > 1 ? "s" : ""}` : "rien à faire 🎉")}
-        ${tile('data-act="more" data-id="projets"', ICONS.projets, "Projets", 6, projects ? `${projects} en cours` : "& moodboards")}
-        ${tile('data-act="more" data-id="appart"', ICONS.appart, "Appart", 1, due ? `${due} entretien${due > 1 ? "s" : ""}` : "entretien & garanties")}
-        ${tile('data-act="cyclesheet"', svg('<path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l3 2"/><circle cx="19" cy="5" r="2"/>'), "Mon cycle", 2, cycleLine(), "full")}
-        ${tile('data-act="more" data-id="mois"', ICONS.mois, "Mon mois", 3, `${filmsM} vu${filmsM > 1 ? "s" : ""} ou lu${filmsM > 1 ? "s" : ""} · ${pagesM} page${pagesM > 1 ? "s" : ""}`, "full")}
-        ${tile('data-act="more" data-id="annee"', ICONS.annee, "Mon année", 5, `${t.slice(0, 4)} · le bilan de l’année`, "full")}
-      </div>
-      <div class="pl-list"><button data-act="more" data-id="reglages"><span>${ICONS.reglages}</span><span class="grow">Réglages</span><span class="chev">›</span></button></div>`,
+      ${L.order.filter((k) => !L.hidden.includes(k)).map((k) => B[k] ?? "").join("")}`,
   };
+}
+/** L'accueil : les blocs, dans l'ordre choisi (réglage de ce téléphone). */
+const HOME_BLOCKS = [
+  ["semaine", "La semaine en bulles"],
+  ["jour", "Comment ça va ? (ma page, humeur, photos)"],
+  ["aujourdhui", "Aujourd’hui (rendez-vous et tâches)"],
+  ["raccourcis", "Raccourcis"],
+  ["souvenir", "Le souvenir surprise"],
+  ["vu", "J’ai vu / lu aujourd’hui"],
+  ["afaire", "À faire (la liste)"],
+];
+function homeLayout() {
+  const keys = HOME_BLOCKS.map(([k]) => k);
+  const saved = LOOK.home ?? {};
+  const order = [...(saved.order ?? []).filter((k) => keys.includes(k)), ...keys.filter((k) => !(saved.order ?? []).includes(k))];
+  return { order, hidden: saved.hidden ?? ["afaire"] };
+}
+function homeOrgSheet() {
+  const L = homeLayout();
+  const label = Object.fromEntries(HOME_BLOCKS);
+  openSheet(
+    "Organiser l’accueil",
+    `<p class="fine">Monte, descends ou cache chaque partie.</p>
+     <ul class="ho-list">${L.order
+       .map(
+         (k, i) => `<li class="${L.hidden.includes(k) ? "off" : ""}"><span class="grow">${esc(label[k])}</span>
+           <button type="button" data-act2="horg" data-k="${k}" data-d="-1" ${i === 0 ? "disabled" : ""} aria-label="Monter">↑</button>
+           <button type="button" data-act2="horg" data-k="${k}" data-d="1" ${i === L.order.length - 1 ? "disabled" : ""} aria-label="Descendre">↓</button>
+           <button type="button" class="ho-eye" data-act2="horg" data-k="${k}" data-d="0" aria-label="${L.hidden.includes(k) ? "Afficher" : "Cacher"}">${L.hidden.includes(k) ? "🙈" : "👁"}</button></li>`,
+       )
+       .join("")}</ul>
+     <button type="button" class="link" data-act2="horg" data-k="" data-d="reset">Revenir à l’ordre de départ</button>`,
+  );
 }
 /** Réglages de ce téléphone (avant, en bas de l'accueil). */
 function viewSettings() {
@@ -2261,13 +2315,20 @@ function viewJournal() {
     const sel = months.includes(N.jmonth) ? N.jmonth : months[0];
     const shown = past.filter((j) => j.date.startsWith(sel ?? "-"));
     const d = new Date(t + "T12:00:00");
-    const strip = `<nav class="jd-days">${Array.from({ length: 7 }, (_, i) => addDays(t0, -6 + i))
-      .map((dd) => {
-        const w = coll("journal").some((j) => j.date === dd && (j.text?.trim() || j.mood));
-        const ph = coll("photos").some((p) => p.date === dd);
-        return `<button class="jd-day ${dd === t ? "on" : ""}" data-act="jdate" data-id="${dd}"><small>${dd === t0 ? "auj." : dd === addDays(t0, -1) ? "hier" : WD_SHORT[dateOf(dd).getDay()] + "."}</small><b>${Number(dd.slice(8))}</b><i>${w ? "•" : ""}${ph ? "🖼" : ""}</i></button>`;
-      })
-      .join("")}<label class="jd-day pick" aria-label="Choisir un autre jour">📅<input type="date" max="${t0}" value="${t}" data-act-change="jdate" /></label></nav>`;
+    // Les jours de la semaine en petites bulles (comme un agenda) : ‹ › ou glisser pour changer de semaine.
+    const mon = addDays(t, -((dateOf(t).getDay() + 6) % 7));
+    const strip = `<nav class="jb-week" data-swipeweek>
+      <button class="jb-arrow" data-act="jbweek" data-id="-7" aria-label="Semaine d’avant">‹</button>
+      ${Array.from({ length: 7 }, (_, i) => addDays(mon, i))
+        .map((dd) => {
+          const w = coll("journal").some((j) => j.date === dd && (j.text?.trim() || j.mood));
+          const ph = coll("photos").some((p) => p.date === dd);
+          const wd = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"][dateOf(dd).getDay()];
+          return `<button class="jb ${dd === t ? "on" : ""} ${dd === t0 ? "today" : ""}" data-act="jdate" data-id="${dd}" ${dd > t0 ? "disabled" : ""} aria-label="${esc(fmtDay(dd))}"><small>${wd}</small><b>${Number(dd.slice(8))}</b><i>${w || ph ? "●" : ""}</i></button>`;
+        })
+        .join("")}
+      <button class="jb-arrow" data-act="jbweek" data-id="7" ${addDays(mon, 7) > t0 ? "disabled" : ""} aria-label="Semaine d’après">›</button>
+    </nav><div class="jb-sub"><span>${esc(fmtDay(t))}</span><label class="jb-pick">📅 un autre jour<input type="date" max="${t0}" value="${t}" data-act-change="jdate" /></label></div>`;
     // Les jours « juste une humeur » qui se suivent deviennent une rangée de petites étiquettes.
     const items = [];
     for (const j of shown) {
@@ -2542,11 +2603,9 @@ function newsHtml() {
   if (lsGet("bujo-poche-news") === NEWS_ID) return "";
   const item = (icon, txt, act, id = "") => `<button class="nw-item" data-act="${act}" ${id ? `data-id="${id}"` : ""}><span>${icon}</span><span>${txt}</span><span class="chev">›</span></button>`;
   return `<section class="nw"><div class="nw-head"><b>✨ Quoi de neuf</b><button class="link" data-act="newsok">OK, vu</button></div>
-    ${item("➕", "Le + du milieu : écris « dentiste samedi 14h » ou choisis une tuile", "quickadd")}
-    ${item("🎬", "J’ai vu / lu : cherche et choisis le bon film, la bonne série ou le bon livre", "consumed")}
-    ${item("📷", "Des images pour chaque jour, sous ta page du journal", "more", "journal-page")}
-    ${item("👉", "Glisse une tâche : à droite c’est fait, à gauche c’est pour demain", "tab", "jour")}
-    ${item("✨", "Des lumières douces en fond (Apparence)", "more", "look")}
+    ${item("🏠", "Un nouvel accueil : « ✎ Organiser » pour ranger ou cacher les parties", "homeorg")}
+    ${item("🫧", "Le journal : touche une bulle pour aller à un autre jour", "more", "journal-page")}
+    ${item("🎨", "Mes couleurs, pour chaque style (Apparence)", "more", "look")}
   </section>`;
 }
 /** Une version plus récente est en ligne : on recharge (pas pendant une saisie ni une fenêtre ouverte). */
@@ -4054,6 +4113,23 @@ $sheet.addEventListener("click", (e) => {
     vibrate();
     return setMoment(el.dataset.t, el.dataset.k);
   }
+  if (el.dataset.act2 === "horg") {
+    const L = homeLayout();
+    const { k, d } = el.dataset;
+    if (d === "reset") setLook({ home: undefined });
+    else if (d === "0") setLook({ home: { order: L.order, hidden: L.hidden.includes(k) ? L.hidden.filter((x) => x !== k) : [...L.hidden, k] } });
+    else {
+      const o = [...L.order];
+      const i = o.indexOf(k);
+      const j = i + Number(d);
+      if (j < 0 || j >= o.length) return;
+      [o[i], o[j]] = [o[j], o[i]];
+      setLook({ home: { order: o, hidden: L.hidden } });
+    }
+    vibrate();
+    closeSheet(true);
+    return homeOrgSheet();
+  }
   if (el.dataset.act2 === "qa") {
     closeSheet();
     return quickAddGo(el.dataset.k);
@@ -4102,6 +4178,22 @@ $sheet.addEventListener("click", (e) => {
   else if (el.dataset.act2 === "logout" && confirm("Déconnecter ce téléphone ? Tout reste dans Bujo ; il faudra relier le téléphone de nouveau.")) forgetAll();
 });
 
+// ---------- Bulles de la semaine du Journal : glisser pour changer de semaine ----------
+let wsw = null;
+$app.addEventListener("pointerdown", (e) => {
+  const nav = e.target.closest("[data-swipeweek]");
+  if (nav) wsw = { x: e.clientX, y: e.clientY, id: e.pointerId };
+});
+$app.addEventListener("pointerup", (e) => {
+  if (!wsw || e.pointerId !== wsw.id) return;
+  const dx = e.clientX - wsw.x;
+  const dy = e.clientY - wsw.y;
+  wsw = null;
+  if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return;
+  const cur = N.jdate || today();
+  const next = addDays(cur, dx < 0 ? 7 : -7);
+  openJDay(next > today() ? today() : next);
+});
 // ---------- Glisser une tâche : à droite = faite, à gauche = demain ----------
 let swp = null;
 $app.addEventListener("pointerdown", (e) => {
@@ -4276,6 +4368,13 @@ $app.addEventListener("click", (e) => {
       return warrantySheet();
     case "cyclesheet":
       return cycleSheet();
+    case "qago":
+      return quickAddGo(id);
+    case "homeorg":
+      return homeOrgSheet();
+    case "hjday":
+      N.jdate = id < today() ? id : null;
+      return go({ tab: "plus", more: "journal", jtab: "journal" });
     case "pushsheet":
       return void pushSheet();
     case "consumed":
@@ -4430,6 +4529,11 @@ $app.addEventListener("click", (e) => {
     }
     case "jdate":
       return openJDay(id);
+    case "jbweek": {
+      const cur = N.jdate || today();
+      const next = addDays(cur, Number(id));
+      return openJDay(next > today() ? today() : next);
+    }
     case "journal-day":
       return entrySheet(coll("journal").filter((j) => j.date === id).sort((a, b) => b.createdAt - a.createdAt)[0], id);
     case "journal-today":
