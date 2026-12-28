@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v70";
+const APP_VERSION = "bujo-poche-v71";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -2476,6 +2476,19 @@ function viewJournal() {
   const logs = coll("dayLogs").filter((l) => l.date === d).sort((a, b) => a.createdAt - b.createdAt);
   const total = logs.reduce((s, l) => s + (l.minutes || 0), 0);
   const rest = logs.filter((l) => l.tag === "repos").reduce((s, l) => s + (l.minutes || 0), 0);
+  // Ce qui a été coché ce jour-là : tâches, et éléments des listes (sauf ce qui est déjà noté comme activité).
+  const listOf = new Map(coll("lists").map((l) => [l.id, l]));
+  const logged = logs.map((l) => String(l.text || "").toLowerCase());
+  const tickedT = coll("todos").filter((x) => x.done && x.doneAt === d).map((x) => ({ text: x.text, icon: "✅", where: "À faire" }));
+  const tickedI = coll("listItems")
+    .filter((i) => {
+      const l = listOf.get(i.listId);
+      if (!l) return false;
+      const hit = (i.done && i.checkedAt === d) || (i.doneAt === d && isFinished(l, i.status));
+      return hit && !logged.some((t) => t.includes(String(i.text || "").toLowerCase()));
+    })
+    .map((i) => ({ text: itemLabel(i.text), icon: listOf.get(i.listId).icon || "✅", where: listOf.get(i.listId).name }));
+  const ticked = [...tickedT, ...tickedI];
   return {
     back: true,
     title: "Ma journée",
@@ -2493,7 +2506,8 @@ function viewJournal() {
             })
             .join("") || `<li class="empty">Notez ce que vous avez fait, même les pauses : tout compte.</li>`
         }</ul>
-      </section>`,
+      </section>
+      ${ticked.length ? `<section class="block c3"><h2>Coché ${d === today() ? "aujourd’hui" : "ce jour-là"} <small>${ticked.length}</small></h2><ul class="rows">${ticked.map((x) => `<li class="row"><span class="lt">${esc(x.icon)}</span><span class="grow">${esc(x.text)}<small class="muted d-block">dans « ${esc(x.where)} »</small></span></li>`).join("")}</ul></section>` : ""}`,
     foot: `<button class="fab" data-act="newlog" data-id="${d}" aria-label="Noter une activité">+</button>`,
   };
 }
@@ -4733,13 +4747,13 @@ $app.addEventListener("click", (e) => {
     case "item": {
       if (N.editing) return checkItemSheet(find("listItems", id));
       const x = find("listItems", id);
-      if (x) (vibrate(), !x.done && el.classList.contains("tick") && sparkle(el), patch("listItems", id, { done: !x.done }));
+      if (x) (vibrate(), !x.done && el.classList.contains("tick") && sparkle(el), patch("listItems", id, { done: !x.done, checkedAt: !x.done ? today() : undefined }), !x.done && toast("✓ Noté dans ta journée"));
       return;
     }
     case "delitem":
       return remove("listItems", id);
     case "uncheck":
-      for (const x of coll("listItems").filter((i) => i.listId === N.list && i.done)) patch("listItems", x.id, { done: false });
+      for (const x of coll("listItems").filter((i) => i.listId === N.list && i.done)) patch("listItems", x.id, { done: false, checkedAt: undefined });
       return;
     case "clearchecked": {
       const ids = coll("listItems").filter((i) => i.listId === N.list && i.done).map((i) => i.id);
