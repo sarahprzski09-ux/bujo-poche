@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v71";
+const APP_VERSION = "bujo-poche-v72";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -2179,6 +2179,7 @@ function viewPlus() {
       <div class="hc-row">${cards}</div>${hmMore ? `<button class="link hc-more" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} tâche${hmMore > 1 ? "s" : ""} ›</button>` : ""}</section>`;
   const chip = (attrs, icon, label, sub = "") => `<button class="hr-chip" ${attrs}><i>${icon}</i><span>${label}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
   const raccourcis = `<section class="hr-block"><div class="hr-row">
+      ${chip('data-act="more" data-id="journal-page"', "📖", "Journal", pages ? `${pages} page${pages > 1 ? "s" : ""}` : "")}
       ${chip('data-act="qago" data-id="vu"', "🎬", "J’ai vu / lu")}
       ${chip('data-act="qago" data-id="activite"', "⏱️", "Activité", mins ? fmtMin(mins) : "")}
       ${chip('data-act="cyclesheet"', "🩸", "Cycle", "")}
@@ -3523,13 +3524,28 @@ function seenAsksHtml() {
     })
     .join("");
 }
+/** Liste de courses (pas des choses vues ou lues) : pas dans « J'ai vu / lu ». */
+const isShoppingList = (l) => /cours|achat|shopping|supermarch|[ée]picerie|march[ée]|pharmacie|bricolage/i.test(l?.name ?? "") || ["🛒", "🧺", "🛍️", "🛍"].includes(l?.icon);
 function consumedHtml() {
   const t = today();
   const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
   const done = coll("listItems").filter((i) => i.doneAt === t && lists.has(i.listId));
+  // Aussi : épisodes et films vus, livres lus (notés dans la journée), et ce qui est coché dans les listes (sauf les courses).
+  const shown = done.map((i) => String(itemLabel(i.text)).toLowerCase());
+  const seen = coll("dayLogs").filter((l) => l.date === t && (l.tag === SCREEN_TAG.key || l.tag === "lecture") && !shown.some((x) => String(l.text || "").toLowerCase().includes(x)));
+  const all = new Map(coll("lists").map((l) => [l.id, l]));
+  const checked = coll("listItems").filter((i) => {
+    const l = all.get(i.listId);
+    return l && l.kind !== "gallery" && i.done && i.checkedAt === t && !isShoppingList(l) && !shown.includes(String(i.text).toLowerCase());
+  });
+  const chips = [
+    ...done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`),
+    ...seen.map((l) => `<span class="chip">${l.tag === "lecture" ? "📚" : "📺"} ${esc(l.text)}</span>`),
+    ...checked.map((i) => `<span class="chip">${esc(all.get(i.listId).icon || "✅")} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="item" data-id="${esc(i.id)}" aria-label="Décocher">×</button></span>`),
+  ];
   return section(
     "Aujourd’hui j’ai vu / lu",
-    `${seenAsksHtml()}${done.length ? `<div class="chips">${done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`).join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, une vidéo, un livre…</button>`,
+    `${seenAsksHtml()}${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, une vidéo, un livre…</button>`,
     "c6",
   );
 }
