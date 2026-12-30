@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v75";
+const APP_VERSION = "bujo-poche-v76";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -1700,9 +1700,34 @@ const asksOf = (source) => coll("deck").filter((c) => (c.state === "ask" || c.st
 const seenAsks = () => coll("deck").filter((c) => (c.state === "ask" || c.state === "answered") && c.seenItem && find("listItems", c.seenItem)).sort((a, b) => b.createdAt - a.createdAt);
 const SEARCHABLE = { film: "Bingers", serie: "Bingers", livre: "la base des livres" };
 const resultsOf = (askId) => coll("deck").filter((c) => c.state === "result" && c.ask === askId);
+/** Recherche faite par le téléphone lui-même (clé Bingers, ou livres) : résultats gardés ici, pas envoyés à l'ordinateur. */
+let LSR = { source: null, q: "", items: null, err: "" };
+async function listSearchLocal(source, q) {
+  LSR = { source, q, items: "wait", err: "" };
+  render();
+  let items = [];
+  try {
+    items = (await phoneSearch(source, q)).slice(0, 8);
+  } catch (e) {
+    LSR.err = String(e?.message || e);
+  }
+  if (LSR.q !== q) return;
+  LSR.items = items;
+  render();
+  await Promise.all(
+    items.map(async (c) => {
+      if (!c.imageUrl) return;
+      const raw = await nhttp(c.imageUrl, { image: true }).catch(() => "");
+      c.img = raw ? await smallPoster(raw) : "";
+      if (LSR.items === items && !typingHere()) render();
+    }),
+  );
+  if (LSR.items === items) render();
+}
 function askSearch(source, q) {
   q = String(q ?? "").trim();
   if (!q || !targetList(source)) return;
+  if (canSearchHere(source)) return void listSearchLocal(source, q);
   // Même recherche déjà demandée : on ne la redemande pas.
   if (asksOf(source).some((a) => fold(a.title) === fold(q))) return toast("Cette recherche est déjà demandée");
   const id = uid();
@@ -1712,7 +1737,16 @@ function askSearch(source, q) {
 }
 function searchesHtml(source) {
   const asks = asksOf(source);
-  if (!asks.length) return "";
+  const local = LSR.source === source && LSR.items ? `<div class="ask"><div class="ask-head"><b>« ${esc(LSR.q)} »</b><small>${SRC_LABEL[source] ?? ""}</small><button class="x" data-act="lsclear" aria-label="Retirer cette recherche">×</button></div>${
+    LSR.items === "wait"
+      ? `<p class="muted small">🔎 Recherche…</p>`
+      : LSR.err
+        ? `<p class="muted small">${esc(LSR.err)}</p>`
+        : !LSR.items.length
+          ? `<p class="muted small">Rien trouvé.</p>`
+          : `<ul class="rows">${LSR.items.map((c, i) => `<li class="row un"><span class="un-img">${c.img ? `<img src="${c.img}" alt="" loading="lazy" />` : source === "serie" ? "📺" : source === "livre" ? "📚" : "🎬"}</span><span class="grow"><b>${esc(c.title)}</b>${c.meta ? `<small class="muted d-block">${esc(c.meta)}</small>` : ""}</span><button class="pill" data-act="lspick" data-id="${i}">+ Ajouter</button></li>`).join("")}</ul>`
+  }</div>` : "";
+  if (!asks.length) return local ? section("🔎 Recherche", local, "c3") : "";
   const block = (a) => {
     const res = resultsOf(a.id);
     const head = `<div class="ask-head"><b>« ${esc(a.title)} »</b><small>${SRC_LABEL[a.source] ?? ""}</small><button class="x" data-act="dropask" data-id="${a.id}" aria-label="Retirer cette recherche">✕</button></div>`;
@@ -1725,7 +1759,7 @@ function searchesHtml(source) {
       })
       .join("")}</ul></div>`;
   };
-  return section(`🔎 Recherches <small>${asks.length}</small>`, asks.map(block).join(""), "c3");
+  return section(`🔎 Recherches <small>${asks.length + (local ? 1 : 0)}</small>`, local + asks.map(block).join(""), "c3");
 }
 const askForm = (source) =>
   targetList(source) ? `<form class="inline-add ask-form" data-act="askfind" data-src="${source}"><input name="t" data-k="ask-${source}" placeholder="${source === "serie" ? "Chercher une série à ajouter…" : "Chercher un film à ajouter…"}" enterkeyhint="search" /><button aria-label="Chercher">🔎</button></form>` : "";
@@ -2198,7 +2232,9 @@ function backfillSeen() {
   }
   const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
   for (const i of coll("listItems")) {
-    if (i.doneAt === d && lists.has(i.listId) && !done.includes(itemLabel(i.text))) logConsumed(lists.get(i.listId), i.text, i);
+    // Une série « en cours » avec ses épisodes notés : pas de ligne en plus au nom de la série.
+    const lb = itemLabel(i.text);
+    if (i.doneAt === d && lists.has(i.listId) && isFinished(lists.get(i.listId), i.status) && !done.includes(lb) && !done.some((x) => String(x).startsWith(lb + " · "))) logConsumed(lists.get(i.listId), i.text, i);
   }
   // Vidéo vue avant que sa durée soit connue : la durée arrive de l'ordinateur.
   const videoMin = new Map(coll("listItems").filter((i) => i.doneAt && i.minutes).map((i) => [`${i.doneAt}|${itemLabel(i.text)}`, i.minutes]));
@@ -3585,6 +3621,7 @@ function consumedSheet(onDay) {
        <input class="ev-title" name="text" list="consumed-opts" required placeholder="Titre, ou un lien YouTube" aria-label="Titre" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
        <input type="hidden" name="chosen" value="" />
        <div class="cs" data-bk style="display:none"><button type="button" class="cs-go" data-act2="csearch">🔎 Chercher dans <b data-bkname>Bingers</b></button><div class="cs-res" data-csres></div></div>
+       <div data-eps style="display:none"><p class="ev-lbl">Quels épisodes ?</p><div data-epsbox></div><input type="hidden" name="eps" value="" /></div>
        <div><p class="ev-lbl">Quand</p>${uiChips("day", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"], ["other", "📅 Autre"]], !onDay || onDay === t ? t : [addDays(t, -1), addDays(t, -2)].includes(onDay) ? onDay : "other")}
          <input class="ev-other" type="date" name="dayother" max="${t}" value="${onDay && onDay < addDays(t, -2) ? onDay : addDays(t, -3)}" aria-label="Autre jour" style="display:none" /></div>
        ${uiStars(0)}
@@ -3606,7 +3643,12 @@ function consumedSheet(onDay) {
         // Une autre liste, ou un autre titre tapé : la recherche d'avant ne vaut plus.
         if ((CS.ask || CS.local) && (ch?.name === "list" || (ch?.name === "text" && fold(txt) !== fold(CS.q)))) csReset(form);
         uiSum(form, "min", form.min.value ? minLabel(Number(form.min.value)) : "facultatif");
-        uiSay(form, `Ajouter · ${(l ? finalOf(l) : "vu").toLowerCase()} ${dayLong(day)}`);
+        // Une série : choisir la saison et les épisodes (reliés à Séries & films quand la série y est suivie).
+        const isShow = l?.source === "serie" && txt.length >= 2;
+        uiShow(form.querySelector("[data-eps]"), isShow);
+        if (isShow) epsPicker(form, csShowName(form) || txt);
+        const nEps = (form.eps.value ? form.eps.value.split(",").length : 0) + epsManual(form).length;
+        uiSay(form, nEps ? `Ajouter · ${nEps} épisode${nEps > 1 ? "s" : ""} vu${nEps > 1 ? "s" : ""} ${dayLong(day)}` : `Ajouter · ${(l ? finalOf(l) : "vu").toLowerCase()} ${dayLong(day)}`);
       },
       submit: (f) => {
         const text = f.text.trim();
@@ -3624,11 +3666,25 @@ function consumedSheet(onDay) {
         const name = pick?.title || text;
         const it = coll("listItems").find((i) => i.listId === l.id && ((pick?.bingers && i.bingers === pick.bingers) || fold(i.text) === fold(name) || fold(i.text) === fold(text)));
         const fiche = pick ? { text: pick.title, ...(pick.meta ? { meta: pick.meta } : {}), ...(pick.ref ? { ref: pick.ref } : {}), ...(pick.bingers ? { bingers: pick.bingers } : {}), ...(pick.image ? { image: pick.image } : {}) } : {};
-        const p = { status: finalOf(l), doneAt: d, ...(minutes ? { minutes } : {}), ...(rating ? { rating } : {}) };
+        // Des épisodes choisis : la série est « en cours », et chaque épisode est noté dans la journée.
+        const show = l.source === "serie" ? showByName(name, pick?.bingers) : null;
+        const picked = l.source === "serie" ? (f.eps ? f.eps.split(",").map((x) => x.split(":").map(Number)) : []) : [];
+        const manual = l.source === "serie" ? epsManualVals(f) : [];
+        const withEps = picked.length + manual.length > 0;
+        const st = statusesOf(l);
+        const p = { status: withEps ? (st.includes("En cours") ? "En cours" : finalOf(l)) : finalOf(l), doneAt: d, ...(minutes ? { minutes } : {}), ...(rating ? { rating } : {}) };
         const itemId = it?.id ?? uid();
         if (it) patch("listItems", it.id, { ...fiche, ...p, prevStatus: it.doneAt === t ? it.prevStatus : it.status ?? "" });
         else put("listItems", { id: itemId, listId: l.id, text: name, order: Date.now(), ...fiche, ...p, prevStatus: "+" });
-        logConsumed(l, name, { ...(it ?? {}), minutes: minutes ?? it?.minutes }, d);
+        if (withEps) {
+          for (const [sn, en] of picked) {
+            if (show) {
+              epAct(show, { season: sn, number: en }, "watch", { log: false, quiet: true });
+              logSeen(epLog(show, { season: sn, number: en }), show.runtime || 40, SCREEN_TAG.key, d, "episode");
+            }
+          }
+          for (const [sn, en] of manual) logSeen(`${name} · ${epCode({ season: sn, number: en })}`, minutes || 40, SCREEN_TAG.key, d, "episode");
+        } else logConsumed(l, name, { ...(it ?? {}), minutes: minutes ?? it?.minutes }, d);
         // Recherche faite : on la range. Pas encore de réponse : le choix se fera plus tard sur l'accueil.
         if (CS.ask) {
           if (pick || resultsOf(CS.ask).length === 0 && find("deck", CS.ask)?.state === "answered") remove("deck", [CS.ask, ...resultsOf(CS.ask).map((x) => x.id)]);
@@ -3644,6 +3700,58 @@ function consumedSheet(onDay) {
     },
   );
 }
+// ---------- « J'ai vu » une série : quels épisodes ----------
+/** La série suivie dans Séries & films qui porte ce nom (ou cette fiche Bingers). */
+function showByName(name, bingers) {
+  const f = fold(String(name || ""));
+  return coll("screen").find((t) => t.kind === "show" && ((bingers && t.id === bingers) || fold(t.title) === f)) ?? null;
+}
+/** Le nom de la fiche choisie dans les résultats de recherche (sinon le titre tapé). */
+function csShowName(form) {
+  const v = form.chosen?.value || "";
+  if (v.startsWith("L") && Array.isArray(CS.local)) return CS.local[Number(v.slice(1))]?.title || "";
+  return v ? find("deck", v)?.title || "" : "";
+}
+const epsManual = (form) => epsManualVals({ sn: form.sn?.value, en: form.en?.value });
+/** « 3 », « 3-5 », « 3, 5, 7 » → [[saison, épisode], …] */
+function epsManualVals(f) {
+  const sn = Number(f.sn) || 0;
+  if (!sn || !String(f.en || "").trim()) return [];
+  const out = [];
+  for (const part of String(f.en).split(/[,\s]+/).filter(Boolean)) {
+    const [a, b] = part.split("-").map(Number);
+    if (!a) continue;
+    for (let n = a; n <= (b && b >= a ? Math.min(b, a + 40) : a); n++) out.push([sn, n]);
+  }
+  return out;
+}
+/** Le choix des épisodes : saisons et épisodes de la série suivie, sinon saison + numéros à la main. */
+function epsPicker(form, name) {
+  const box = form.querySelector("[data-epsbox]");
+  const t = showByName(name);
+  const key = t ? `t:${t.id}:${form.dataset.season || ""}` : `m:${fold(name)}`;
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  if (!t || !epsOf(t).length) {
+    if (!t) form.eps.value = "";
+    box.innerHTML = `<p class="fine">${t ? "Séries & films n’a pas encore la liste des épisodes de cette série." : "Cette série n’est pas suivie dans Séries & films : note la saison et les épisodes."}</p>
+      <div class="eps-man"><label>Saison <input name="sn" type="number" inputmode="numeric" min="1" max="60" placeholder="1" /></label><label>Épisodes <input name="en" inputmode="numeric" placeholder="3, ou 3-5" /></label></div>`;
+    return;
+  }
+  const eps = epsOf(t);
+  const seasons = [...new Set(eps.map((e) => e.season))].sort((a, b) => a - b);
+  const cur = Number(form.dataset.season) || t.next?.season || t.furthest?.season || seasons[0];
+  const chosen = new Set(form.eps.value ? form.eps.value.split(",") : []);
+  if (!form.dataset.season && t.next && !chosen.size) chosen.add(`${t.next.season}:${t.next.number}`);
+  form.eps.value = [...chosen].join(",");
+  box.innerHTML = `<p class="fine">📺 Relié à « ${esc(t.title)} » dans Séries & films${t.next ? ` · à voir ensuite : ${esc(epCode(t.next))}` : ""}</p>
+    ${seasons.length > 1 ? `<div class="eps-s">${seasons.map((n) => `<button type="button" class="${n === cur ? "on" : ""}" data-act2="epss" data-s="${n}">S${n}</button>`).join("")}</div>` : ""}
+    <div class="eps-g">${eps
+      .filter((e) => e.season === cur)
+      .map((e) => `<button type="button" class="${chosen.has(`${e.season}:${e.number}`) ? "on" : ""} ${isSeen(t, e) ? "seen" : ""}" data-act2="epse" data-k="${e.season}:${e.number}" ${aired(e) ? "" : "disabled"} title="${esc(e.title || "")}">${e.number}</button>`)
+      .join("")}</div>`;
+}
+
 // Recherche de la fiche dans la fenêtre « J'ai vu / lu ».
 // Appli Android : le téléphone cherche lui-même (Bingers, base des livres). Sinon : l'ordinateur cherche, on choisit dès que ça arrive.
 const CS = { ask: null, q: "", timer: 0, until: 0, local: null, src: "", err: "" };
@@ -4540,6 +4648,19 @@ $sheet.addEventListener("click", (e) => {
     vibrate();
     return setMoment(el.dataset.t, el.dataset.k);
   }
+  if (el.dataset.act2 === "epss" || el.dataset.act2 === "epse") {
+    const form = el.closest("form");
+    if (el.dataset.act2 === "epss") form.dataset.season = el.dataset.s;
+    else {
+      const set = new Set(form.eps.value ? form.eps.value.split(",") : []);
+      set.has(el.dataset.k) ? set.delete(el.dataset.k) : set.add(el.dataset.k);
+      form.eps.value = [...set].join(",");
+      form.dataset.season = el.dataset.k.split(":")[0];
+    }
+    form.querySelector("[data-epsbox]").dataset.key = "";
+    vibrate();
+    return sheetSync?.(form);
+  }
   if (el.dataset.act2 === "bttest") return void btTest(el.closest("form"));
   if (el.dataset.act2 === "btpaste") {
     const f = el.closest("form");
@@ -5177,6 +5298,20 @@ $app.addEventListener("click", (e) => {
       remove("deck", [a.id, ...resultsOf(a.id).map((x) => x.id)]);
       vibrate();
       toast(`✓ Fiche ajoutée : ${c.title}`);
+      return render();
+    }
+    case "lsclear":
+      LSR = { source: null, q: "", items: null, err: "" };
+      return render();
+    case "lspick": {
+      const c = Array.isArray(LSR.items) ? LSR.items[Number(id)] : null;
+      const l = c && targetList(LSR.source);
+      if (!c || !l) return;
+      const dup = coll("listItems").find((i) => i.listId === l.id && ((c.bingers && i.bingers === c.bingers) || fold(i.text) === fold(c.title)));
+      if (!dup) put("listItems", { id: uid(), listId: l.id, text: c.title, ...(c.meta ? { meta: c.meta } : {}), ...(c.ref ? { ref: c.ref } : {}), ...(c.bingers ? { bingers: c.bingers } : {}), ...(c.img ? { image: c.img } : {}), status: statusesOf(l)[0], order: Date.now() });
+      vibrate();
+      toast(dup ? `Déjà dans ${l.name}` : `✓ Ajouté à ${l.name}`);
+      LSR = { source: null, q: "", items: null, err: "" };
       return render();
     }
     case "pickres": {
