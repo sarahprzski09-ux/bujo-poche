@@ -1449,3 +1449,58 @@ html.styled .jw-page:not(.paper-kraft):not(.paper-rose):not(.paper-carreaux):not
 .ph-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
 .ph-filter::-webkit-scrollbar { display: none; }
 .ph-filter .chip { flex: none; white-space: nowrap; }
+
+/* ================= Styles clairs : Lait, Pâte, Galerie ================= */
+html[data-style="lait"] {
+  --bg: #efeafc; --surface: #ffffff; --ink: #221d2b; --muted: #7d7588; --accent: #221d2b; --accent-text: #ffffff; --line: rgba(34, 29, 43, .07);
+  --pop1: #ffb7c8; --pop2: #ffd98a; --pop3: #c8f0d7; --pop4: #bfe6ff; --pop5: #d8ccff; --pop6: #ffd2bf;
+  --glow1: #dcd2ff; --glow2: #cfeaff;
+  --serif: "Bujo DM Sans", system-ui, sans-serif; --sans: "Bujo DM Sans", system-ui, sans-serif; --script: "Bujo Instrument", Georgia, serif;
+}
+html[data-style="pate"] {
+  --bg: #f4f0fb; --surface: #ffffff; --ink: #231a33; --muted: #776d86; --accent: #231a33; --accent-text: #ffffff; --line: rgba(35, 26, 51, .07);
+  --pop1: #ff9fb8; --pop2: #ffd36e; --pop3: #c9b8ff; --pop4: #9be7c4; --pop5: #8fd3ff; --pop6: #ffc89e;
+  --glow1: #e5dcff; --glow2: #ffe4ef;
+  --serif: "Bujo Baloo", "Bujo DM Sans", system-ui, sans-serif; --sans: "Bujo DM Sans", system-ui, sans-serif; --script: "Bujo Baloo", system-ui, sans-serif;
+}
+html[data-style="galerie"] {
+  --bg: #fffaf7; --surface: #ffffff; --ink: #22202a; --muted: #77707f; --accent: #4f6bd8; --accent-text: #ffffff; --line: rgba(34, 32, 42, .08);
+  --pop1: #ffd9c4; --pop2: #fff0c9; --pop3: #dfe6ff; --pop4: #d9f3e3; --pop5: #ffdcea; --pop6: #e8e1ff;
+  --glow1: #ffe8d9; --glow2: #e8e1ff;
+  --serif: "Bujo Instrument", Georgia, serif; --sans: "Bujo DM Sans", system-ui, sans-serif; --script: "Bujo Instrument", Georgia, serif;
+}
+html.styled.clair { color-scheme: light; }
+html.styled.clair body { background: radial-gradient(120% 60% at 0% 0%, var(--glow1) 0%, transparent 62%), radial-gradient(100% 55% at 100% 100%, var(--glow2) 0%, transparent 60%), var(--bg); background-attachment: fixed; }
+html[data-style="lait"] body { background: linear-gradient(170deg, #ebe6ff 0%, #fbe8ef 50%, #e3f2ff 100%) fixed; }
+html.styled.clair .ph { background: color-mix(in srgb, var(--surface) 62%, transparent); box-shadow: 0 10px 30px -24px rgba(60, 30, 90, .35); }
+html.styled.clair .sheet { background: #fffdfb; box-shadow: 0 -20px 60px -24px rgba(60, 30, 90, .35); }
+html.styled.clair .block, html.styled.clair .card-plain { box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 14px 30px -24px rgba(60, 30, 90, .35); }
+/* la barre du bas : une pilule sombre, l'onglet choisi en blanc */
+html.styled.clair .dock { background: #221d2b; box-shadow: 0 18px 36px -18px rgba(34, 29, 43, .55); }
+html.styled.clair .dock button { color: #a49cb0; }
+html.styled.clair .dock button.on { background: #fff; color: #221d2b; }
+html.styled.clair .dock .dock-add { background: #fff; color: #221d2b; border-color: #221d2b; box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .5); }
+html.styled.clair .ph-btn, html.styled.clair .icon { background: rgba(255, 255, 255, .7); }
+html.styled.clair .hr-chip { background: rgba(255, 255, 255, .75); }
+/* Lait : tout est du verre laiteux */
+html[data-style="lait"] :is(.block, .card-plain, .hc-block .hc-card:has(.hc-add)) { background: rgba(255, 255, 255, .58); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); }
+html[data-style="lait"] .hj-hero { background: rgba(255, 255, 255, .6); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: var(--ink); box-shadow: inset 0 1px 0 #fff, 0 18px 34px -26px rgba(60, 30, 90, .45); }
+html[data-style="lait"] .hj-sun { background: radial-gradient(circle at 50% 50%, transparent 0 30%, #ffb7c8 31%); box-shadow: inset 0 -10px 18px rgba(0, 0, 0, .12), inset 0 8px 14px rgba(255, 255, 255, .6); width: 110px; height: 110px; right: -24px; top: -24px; }
+html[data-style="lait"] .hc-card { background: color-mix(in srgb, var(--c) 55%, rgba(255, 255, 255, .7)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+/* Pâte : grandes cartes pastel, objets en 3D douce */
+html[data-style="pate"] .hj-hero { background: var(--pop3); color: var(--ink); }
+html[data-style="pate"] .hj-sun { width: 96px; height: 96px; right: -6px; top: 10px; background: radial-gradient(circle, transparent 0 30%, #ffd36e 31%); box-shadow: inset 0 -12px 18px rgba(0, 0, 0, .14), inset 0 9px 14px rgba(255, 255, 255, .6), 0 16px 26px -14px rgba(60, 30, 90, .5); }
+html[data-style="pate"] .hj-hero::after { content: ""; position: absolute; right: 82px; top: -8px; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle, transparent 0 30%, #ff9fb8 31%); box-shadow: inset 0 -8px 12px rgba(0, 0, 0, .14), inset 0 6px 10px rgba(255, 255, 255, .6); pointer-events: none; }
+html[data-style="pate"] :is(.hj-hero, .hc-card, .block, .card-plain) { box-shadow: inset 0 2px 0 rgba(255, 255, 255, .7), inset 0 -5px 12px rgba(0, 0, 0, .05), 0 14px 26px -20px rgba(60, 30, 90, .45); }
+html[data-style="pate"] .hc-card { transition: transform .45s cubic-bezier(.34, 1.6, .5, 1); }
+html[data-style="pate"] .hc-card:active, html[data-style="pate"] .hr-chip:active { transform: scale(.94); }
+html[data-style="pate"] .ph-titles h1 { font-weight: 700; letter-spacing: -.02em; }
+/* Galerie : typo fine, aplats pastel en mosaïque */
+html[data-style="galerie"] .ph-titles h1 { font-weight: 400; letter-spacing: -.01em; font-size: 32px; }
+html[data-style="galerie"] .hj-hero { background: var(--pop3); color: var(--ink); }
+html[data-style="galerie"] .hj-head b { font-family: "Bujo Instrument", Georgia, serif; font-weight: 400; font-size: 30px; color: #4f6bd8; }
+html[data-style="galerie"] .hj-sun { display: none; }
+html[data-style="galerie"] .block:nth-of-type(3n + 1) { background: color-mix(in srgb, var(--pop2) 55%, #fff); }
+html[data-style="galerie"] .block:nth-of-type(3n + 2) { background: color-mix(in srgb, var(--pop4) 55%, #fff); }
+html[data-style="galerie"] .block:nth-of-type(3n) { background: color-mix(in srgb, var(--pop5) 50%, #fff); }
+html[data-style="galerie"] .block h2 { font-family: "Bujo Instrument", Georgia, serif; font-weight: 400; font-size: 24px; }

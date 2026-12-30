@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v73";
+const APP_VERSION = "bujo-poche-v75";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -431,8 +431,13 @@ const STYLES = [
   ["nuit", "Nuit douce", "violet nuit, cartes de verre, police rétro", ["#15131f", "#c9b8ff", "#9be7d8", "#ffb4c8"]],
   ["velours", "Velours", "vert sapin, tons chauds, années 70", ["#14201c", "#f2c46d", "#e8957a", "#a8c99a"]],
   ["neon", "Néon rétro", "nuit bleue, coucher de soleil", ["#100f1c", "#ff9fb2", "#ffc58a", "#9fd8ff"]],
+  ["lait", "Lait", "verre laiteux sur un ciel pastel", ["#efeafc", "#ffb7c8", "#bfe6ff", "#221d2b"]],
+  ["pate", "Pâte", "cartes pastel et objets tout doux", ["#fbf9fd", "#c9b8ff", "#ffd36e", "#ff9fb8"]],
+  ["galerie", "Galerie", "mosaïque de notes, typo fine", ["#fffaf7", "#dfe6ff", "#ffd9c4", "#4f6bd8"]],
   ["", "Carnet", "crème et quadrillé, comme avant", ["#f8eedf", "#e2482f", "#f3cf6e", "#a9c6a0"]],
 ];
+/** Styles clairs (pastel) : mêmes réglages que les styles de nuit, en version lumineuse. */
+const LIGHT_STYLES = new Set(["lait", "pate", "galerie"]);
 const styleOf = () => (LOOK.style === undefined ? "nuit" : LOOK.style);
 const TITLE_FONTS = [
   ["", "DM Serif Display", '"DM Serif Display", Georgia, serif'],
@@ -514,6 +519,7 @@ function applyTheme() {
     document.body.prepend(l);
   }
   html.classList.toggle("styled", !!st);
+  html.classList.toggle("clair", LIGHT_STYLES.has(st));
   if (st) {
     for (const k of ["--bg", "--surface", "--ink", "--muted", "--accent", "--accent-text", "--line", "--pop1", "--pop2", "--pop3", "--pop4", "--pop5", "--pop6"]) r.removeProperty(k);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", STYLES.find(([k]) => k === st)?.[3][0] ?? "#15131f");
@@ -579,7 +585,9 @@ function duosHtml() {
 /** Applique des réglages d'ambiance : un fond clair passe sans style (les styles sont pensés pour la nuit). */
 function setAmb(st, extra = {}) {
   const dark = genPalette(st).dark;
-  setLook({ amb: st, style: dark ? (styleOf() || LOOK.ambStyle || "nuit") : "", ambStyle: styleOf() || LOOK.ambStyle, ...(!dark && !LOOK.bg ? { bg: "uni" } : {}), ...extra });
+  const cur = styleOf();
+  const style = dark ? (cur && !LIGHT_STYLES.has(cur) ? cur : "nuit") : LIGHT_STYLES.has(cur) ? cur : "lait";
+  setLook({ amb: st, style, ambStyle: cur || LOOK.ambStyle, ...extra });
 }
 /** Les couleurs d'une image (fichier ou image du jour) → aperçu, puis Appliquer. */
 async function ambPhoto(src) {
@@ -1394,7 +1402,7 @@ function seenOfDay(d) {
   });
   return [
     ...items.map((i) => ({ key: "i:" + i.id, icon: lists.get(i.listId).icon || "🎬", title: itemLabel(i.text), sub: lists.get(i.listId).name, img: phUrl(i.image) })),
-    ...logs.map((l) => ({ key: "l:" + l.id, icon: l.tag === "lecture" ? "📚" : "📺", title: l.text, sub: l.minutes ? fmtMin(l.minutes) : "noté dans ma journée" })),
+    ...logs.map((l) => ({ key: "l:" + l.id, icon: l.tag === "lecture" ? "📚" : "📺", title: l.text, sub: l.minutes ? fmtMin(l.minutes) : "noté dans ma journée", img: logPoster(l.text) })),
     ...checks.map((i) => ({ key: "c:" + i.id, icon: lists.get(i.listId).icon || "✅", title: itemLabel(i.text), sub: `coché · ${lists.get(i.listId).name}` })),
   ];
 }
@@ -1402,7 +1410,7 @@ function seenDayHtml(d) {
   const xs = seenOfDay(d);
   return `<section class="card-plain"><h3>🎬 Vu / lu ${d === today() ? "aujourd’hui" : "ce jour-là"}${xs.length ? ` <small class="muted">${xs.length}</small>` : ""}</h3>
     ${xs.length ? `<ul class="rows">${xs.map((x) => `<li class="row" data-act="seenedit" data-id="${esc(x.key)}">${x.img ? `<img class="seen-img" src="${x.img}" alt="" />` : `<span class="lt">${esc(x.icon)}</span>`}<span class="grow">${esc(x.title)}<small class="muted d-block">${esc(x.sub)}</small></span><span class="chev">›</span></li>`).join("")}</ul>` : `<p class="muted">Rien de noté.</p>`}
-    <button class="link" data-act="seenadd">+ Ajouter un film, une série, un livre…</button></section>`;
+    <button class="link" data-act="seenadd" data-id="${d}">+ Ajouter un film, une série, un livre…</button></section>`;
 }
 /** Corriger une entrée : changer le jour, la retirer de la journée, ou la supprimer complètement. */
 function seenEditSheet(key) {
@@ -1412,7 +1420,7 @@ function seenEditSheet(key) {
   const l = k === "l" ? null : find("lists", it.listId);
   const title = k === "l" ? it.text : itemLabel(it.text);
   const date = k === "i" ? it.doneAt : k === "c" ? it.checkedAt : it.date;
-  const img = k === "i" ? phUrl(it.image) : "";
+  const img = k === "i" ? phUrl(it.image) : k === "l" ? logPoster(it.text) : "";
   openSheet(
     esc(title),
     `${img ? `<img class="seen-big" src="${img}" alt="" />` : ""}
@@ -2160,6 +2168,15 @@ function unlogSeen(text) {
   for (const l of coll("dayLogs").filter((l) => l.date === d && l.text === text && (l.tag === SCREEN_TAG.key || l.tag === "lecture"))) remove("dayLogs", l.id);
 }
 const epLog = (t, ep) => `${t.title} · ${epCode(ep)}`;
+/** La série ou le film d'une ligne « vu » de la journée (« Nobody Wants This · S1E3 ») : pour montrer son affiche. */
+function screenOfLog(text) {
+  const f = fold(String(text || ""));
+  return coll("screen").filter((t) => f === fold(t.title) || f.startsWith(fold(t.title) + " · ")).sort((a, b) => b.title.length - a.title.length)[0] ?? null;
+}
+const logPoster = (text) => {
+  const t = screenOfLog(text);
+  return t ? phUrl(t.poster) : null;
+};
 /** Film, livre… terminé aujourd'hui dans une galerie : durée du film si on la connaît. */
 function logConsumed(l, text, item, d = today()) {
   if (VIDEO_LINK.test(String(text ?? "").trim())) return; // titre pas encore trouvé : l'ordinateur ajoutera la ligne avec lui
@@ -2662,6 +2679,7 @@ function viewJournal() {
           </div>
         </section>
         ${photoStripHtml(t)}
+        ${seenDayHtml(t)}
         <div class="jd-under"><button class="link" data-act="newentry">+ une page pour un autre jour</button></div>
         ${PJ.open ? "" : pastLockHtml()}${!PJ.open ? "" : `<div class="jd-bar"><h2>Les jours d’avant</h2><span class="sp"></span><button class="pj-relock" data-act="pastlock" aria-label="Refermer les jours d’avant">🔒</button>${months
           .slice(0, 4)
@@ -2708,7 +2726,7 @@ function viewJournal() {
           logs
             .map((l) => {
               const tg = tagOf(l.tag);
-              return `<li class="row log" data-act="log" data-id="${l.id}" style="--c:${pop(tg.pop)}"><span class="lt">${esc(tg.icon)}</span><span class="grow">${esc(l.text || tg.label)}<small class="muted d-block">${esc(tg.label)}</small></span><span class="pill soft">${fmtMin(l.minutes || 0)}</span></li>`;
+              return `<li class="row log" data-act="log" data-id="${l.id}" style="--c:${pop(tg.pop)}">${(l.tag === SCREEN_TAG.key || l.tag === "lecture") && logPoster(l.text) ? `<img class="seen-img" src="${logPoster(l.text)}" alt="" />` : `<span class="lt">${esc(tg.icon)}</span>`}<span class="grow">${esc(l.text || tg.label)}<small class="muted d-block">${esc(tg.label)}</small></span><span class="pill soft">${fmtMin(l.minutes || 0)}</span></li>`;
             })
             .join("") || `<li class="empty">Notez ce que vous avez fait, même les pauses : tout compte.</li>`
         }</ul>
@@ -3553,7 +3571,7 @@ async function pushOff() {
   pushSheet();
 }
 
-function consumedSheet() {
+function consumedSheet(onDay) {
   const lists = coll("lists").filter((l) => l.kind === "gallery");
   if (!lists.length) return toast("Aucune galerie (Films, Livres…) pour l’instant.");
   const ids = new Set(lists.map((l) => l.id));
@@ -3567,8 +3585,8 @@ function consumedSheet() {
        <input class="ev-title" name="text" list="consumed-opts" required placeholder="Titre, ou un lien YouTube" aria-label="Titre" /><datalist id="consumed-opts">${opts.map((x) => `<option value="${esc(x)}"></option>`).join("")}</datalist>
        <input type="hidden" name="chosen" value="" />
        <div class="cs" data-bk style="display:none"><button type="button" class="cs-go" data-act2="csearch">🔎 Chercher dans <b data-bkname>Bingers</b></button><div class="cs-res" data-csres></div></div>
-       <div><p class="ev-lbl">Quand</p>${uiChips("day", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"], ["other", "📅 Autre"]], t)}
-         <input class="ev-other" type="date" name="dayother" max="${t}" value="${addDays(t, -3)}" aria-label="Autre jour" style="display:none" /></div>
+       <div><p class="ev-lbl">Quand</p>${uiChips("day", [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, -2), "Avant-hier"], ["other", "📅 Autre"]], !onDay || onDay === t ? t : [addDays(t, -1), addDays(t, -2)].includes(onDay) ? onDay : "other")}
+         <input class="ev-other" type="date" name="dayother" max="${t}" value="${onDay && onDay < addDays(t, -2) ? onDay : addDays(t, -3)}" aria-label="Autre jour" style="display:none" /></div>
        ${uiStars(0)}
        ${uiRows([uiRow("min", "Durée", `<input name="min" type="number" inputmode="numeric" min="1" max="600" placeholder="en minutes (les vidéos YouTube la trouvent toutes seules)" />`)])}
      </div>`,
@@ -3817,7 +3835,7 @@ function consumedHtml() {
   });
   const chips = [
     ...done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`),
-    ...seen.map((l) => `<span class="chip">${l.tag === "lecture" ? "📚" : "📺"} ${esc(l.text)}</span>`),
+    ...seen.map((l) => { const im = logPoster(l.text); return `<span class="chip">${im ? `<img class="chip-img" src="${im}" alt="" />` : l.tag === "lecture" ? "📚" : "📺"} ${esc(l.text)}</span>`; }),
     ...checked.map((i) => `<span class="chip">${esc(all.get(i.listId).icon || "✅")} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="item" data-id="${esc(i.id)}" aria-label="Décocher">×</button></span>`),
   ];
   return section(
@@ -4814,7 +4832,7 @@ $app.addEventListener("click", (e) => {
     case "seenedit":
       return seenEditSheet(id);
     case "seenadd":
-      return consumedSheet();
+      return consumedSheet(id || undefined);
     case "qago":
       return quickAddGo(id);
     case "homeorg":
