@@ -1516,3 +1516,6 @@ html[data-style="galerie"] .block h2 { font-family: "Bujo Instrument", Georgia, 
 .eps-man { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin-top: 6px; }
 .eps-man label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .eps-man input { height: 44px; border: 0; border-radius: 12px; padding: 0 12px; font-size: 16px; background: color-mix(in srgb, var(--ink) 6%, var(--surface)); color: var(--ink); }
+.eps-follow { background: var(--accent); color: var(--accent-text); }
+.eps-hand { margin-top: 10px; }
+.eps-hand summary { font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer; }

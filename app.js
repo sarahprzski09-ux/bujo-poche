@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v76";
+const APP_VERSION = "bujo-poche-v77";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -2031,7 +2031,7 @@ function mineWith(t, list, value) {
 }
 const fold = (x) => (x ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const posterHtml = (t, cls = "un-img") => {
-  const img = image(t.poster);
+  const img = phUrl(t.poster);
   return `<span class="${cls}">${img ? `<img src="${img}" alt="" loading="lazy" />` : t.kind === "movie" ? "🎬" : "📺"}</span>`;
 };
 function showSub(t) {
@@ -3706,6 +3706,56 @@ function showByName(name, bingers) {
   const f = fold(String(name || ""));
   return coll("screen").find((t) => t.kind === "show" && ((bingers && t.id === bingers) || fold(t.title) === f)) ?? null;
 }
+/**
+ * Suivre une série depuis le téléphone : ajoutée chez Bingers, ses épisodes chargés,
+ * puis elle apparaît dans Séries & films (et l'ordinateur la retrouve à la synchro).
+ */
+async function followShow(form, name, btn) {
+  const say = (txt) => btn && (btn.textContent = txt);
+  btn && (btn.disabled = true);
+  try {
+    // La fiche Bingers : celle choisie dans les résultats, sinon la première trouvée pour ce titre.
+    const v = form.chosen?.value || "";
+    let hit = v.startsWith("L") && Array.isArray(CS.local) ? CS.local[Number(v.slice(1))] : null;
+    if (!hit?.bingers) {
+      say("🔎 Recherche de la série…");
+      const res = await phoneSearch("serie", name);
+      hit = res.find((x) => fold(x.title) === fold(name)) ?? res[0];
+    }
+    if (!hit?.bingers) throw new Error("Série introuvable chez Bingers");
+    const id = hit.bingers;
+    const auth = { Authorization: `Bearer ${bingersToken()}` };
+    const known = find("screen", id);
+    if (!known) {
+      say("📺 Ajout chez Bingers…");
+      await nhttp("https://api.bingers.app/v1/library/actions", { headers: auth, body: { actions: [{ action: "follow", title: id }] } });
+    }
+    say("⏳ Chargement des épisodes…");
+    const d = await nhttp(`https://api.bingers.app/v1/titles/${encodeURIComponent(id)}/episodes`, { headers: auth });
+    const raw = Array.isArray(d) ? d : Array.isArray(d.items) ? d.items : Array.isArray(d.episodes) ? d.episodes : (d.seasons ?? []).flatMap((s) => (s.episodes ?? []).map((e) => ({ ...e, season: e.season ?? s.number ?? s.season })));
+    const eps = raw
+      .map((e) => [Number(e.season ?? e.season_number), Number(e.number ?? e.episode ?? e.episode_number), e.title ?? e.name ?? "", e.aired_at ?? e.air_date ?? ""])
+      .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b))
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let poster = known?.poster || hit.img || "";
+    if (!poster && hit.imageUrl) {
+      const r = await nhttp(hit.imageUrl, { image: true }).catch(() => "");
+      poster = r ? await smallPoster(r) : "";
+    }
+    const first = eps.find((e) => !e[3] || String(e[3]).slice(0, 10) <= today());
+    if (known) patch("screen", id, { eps, wantEps: false });
+    else put("screen", { id, kind: "show", title: hit.title || name, status: "watch_next", eps, ...(poster ? { poster } : {}), ...(first ? { next: { season: first[0], number: first[1], title: first[2] || undefined, aired_at: first[3] || undefined } } : {}), createdAt: Date.now() });
+    vibrate();
+    toast(known ? "✓ Épisodes chargés" : `✓ « ${hit.title || name} » suivie dans Séries & films`);
+    if (hit.title && form.text.value.trim() !== hit.title) form.text.value = hit.title;
+    form.querySelector("[data-epsbox]").dataset.key = "";
+    sheetSync?.(form);
+  } catch (e) {
+    toast(`✕ ${String(e?.message || e)}`);
+    say("📺 Réessayer de suivre la série");
+    btn && (btn.disabled = false);
+  }
+}
 /** Le nom de la fiche choisie dans les résultats de recherche (sinon le titre tapé). */
 function csShowName(form) {
   const v = form.chosen?.value || "";
@@ -3734,8 +3784,15 @@ function epsPicker(form, name) {
   box.dataset.key = key;
   if (!t || !epsOf(t).length) {
     if (!t) form.eps.value = "";
-    box.innerHTML = `<p class="fine">${t ? "Séries & films n’a pas encore la liste des épisodes de cette série." : "Cette série n’est pas suivie dans Séries & films : note la saison et les épisodes."}</p>
-      <div class="eps-man"><label>Saison <input name="sn" type="number" inputmode="numeric" min="1" max="60" placeholder="1" /></label><label>Épisodes <input name="en" inputmode="numeric" placeholder="3, ou 3-5" /></label></div>`;
+    const canFollow = NATIVE_HTTP && !!bingersToken();
+    box.innerHTML = `${
+      t
+        ? `<p class="fine">📺 « ${esc(t.title)} » est suivie, mais sa liste d’épisodes n’est pas encore arrivée.</p>${canFollow ? `<button type="button" class="btn wide soft" data-act2="follow" data-name="${esc(name)}">↻ Charger les épisodes depuis Bingers</button>` : ""}`
+        : canFollow
+          ? `<button type="button" class="btn wide eps-follow" data-act2="follow" data-name="${esc(name)}">📺 Suivre « ${esc(name)} » dans Séries & films</button><p class="fine">La série est ajoutée chez Bingers, avec toutes ses saisons : tu coches ensuite les épisodes vus.</p>`
+          : `<p class="fine">Cette série n’est pas suivie dans Séries & films. Pour la suivre d’ici, il faut l’appli Android et la clé Bingers (Réglages → Recherche Bingers).</p>`
+    }
+      <details class="eps-hand"><summary>ou noter la saison et les épisodes à la main</summary><div class="eps-man"><label>Saison <input name="sn" type="number" inputmode="numeric" min="1" max="60" placeholder="1" /></label><label>Épisodes <input name="en" inputmode="numeric" placeholder="3, ou 3-5" /></label></div></details>`;
     return;
   }
   const eps = epsOf(t);
@@ -3757,9 +3814,9 @@ function epsPicker(form, name) {
 const CS = { ask: null, q: "", timer: 0, until: 0, local: null, src: "", err: "" };
 const NATIVE_HTTP = NATIVE && !!window.Capacitor?.isPluginAvailable?.("CapacitorHttp");
 /** Requête faite par Android (pas de blocage des sites) : JSON, ou image en « data: ». */
-async function nhttp(url, { headers = {}, image = false } = {}) {
-  const r = await plug("CapacitorHttp").request({ url, method: "GET", headers: { Accept: image ? "image/*" : "application/json", ...headers }, responseType: image ? "blob" : "json", connectTimeout: 15000, readTimeout: 20000 });
-  if (r.status >= 400) throw Object.assign(new Error(r.status === 401 ? "Clé Bingers refusée" : r.status === 429 ? "Bingers demande de patienter un peu" : `Erreur ${r.status}`), { status: r.status });
+async function nhttp(url, { headers = {}, image = false, body } = {}) {
+  const r = await plug("CapacitorHttp").request({ url, method: body ? "POST" : "GET", headers: { Accept: image ? "image/*" : "application/json", ...(body ? { "Content-Type": "application/json" } : {}), ...headers }, ...(body ? { data: body } : {}), responseType: image ? "blob" : "json", connectTimeout: 15000, readTimeout: 20000 });
+  if (r.status >= 400) throw Object.assign(new Error(r.status === 401 ? "Clé Bingers refusée" : r.status === 403 ? "La clé Bingers ne peut pas écrire (il faut une clé en lecture et écriture)" : r.status === 429 ? "Bingers demande de patienter un peu" : `Erreur ${r.status}`), { status: r.status });
   if (!image) return typeof r.data === "string" ? JSON.parse(r.data || "{}") : r.data;
   const h = r.headers ?? {};
   const ct = h["Content-Type"] || h["content-type"] || "image/jpeg";
@@ -4661,6 +4718,7 @@ $sheet.addEventListener("click", (e) => {
     vibrate();
     return sheetSync?.(form);
   }
+  if (el.dataset.act2 === "follow") return void followShow(el.closest("form"), el.dataset.name, el);
   if (el.dataset.act2 === "bttest") return void btTest(el.closest("form"));
   if (el.dataset.act2 === "btpaste") {
     const f = el.closest("form");
