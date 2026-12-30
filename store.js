@@ -245,6 +245,22 @@ export async function saveReminders(list) {
   await dbSet("k", "rem", await sealText(S.key, k));
 }
 
+// ---------- Petits secrets de ce téléphone (ex. clé Bingers), chiffrés avec la clé du téléphone ----------
+export async function saveSecret(name, value) {
+  if (!S.key) return false;
+  await dbSet("k", "sec-" + name, value ? await sealText(S.key, String(value)) : null);
+  return true;
+}
+export async function loadSecret(name) {
+  if (!S.key) return "";
+  try {
+    const enc = await dbGet("k", "sec-" + name);
+    return enc ? await openText(S.key, enc.iv, enc.data) : "";
+  } catch {
+    return "";
+  }
+}
+
 // ---------- Images (paquets chiffrés, gardés sur le téléphone) ----------
 const imgs = new Map(); // id → image (adresse « blob: » légère, pas l'image entière dans la page)
 const loading = new Set();

@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v72";
+const APP_VERSION = "bujo-poche-v73";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -42,7 +42,7 @@ async function pasteFrom(btn) {
   vibrate();
 }
 import { DAY_MARKS, dayMarkId, DOMAINS, domainIcons, EXTRA_COLORS, markIcons, PATTERNS, patternCss, setMarkConfig, workOff } from "./agenda-style.js";
-import { S, bind, checkPassword, connect, coll, find, forgetAll, image, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, saveReminders, sync, uid } from "./store.js";
+import { S, bind, checkPassword, connect, coll, find, forgetAll, image, loadSecret, lsGet, lsSet, patch, pending, put, reconnect, remove, restore, saveReminders, saveSecret, sync, uid } from "./store.js";
 
 const $app = document.getElementById("app");
 const $sheet = document.getElementById("sheet");
@@ -397,7 +397,8 @@ function menuSearch(q) {
       return words.every((w) => hay.includes(w));
     })
     .slice(0, 40);
-  box.innerHTML = MENU.map(menuRow).join("") || `<p class="muted center">Rien trouvé pour « ${esc(q)} ».</p>`;
+  const seenRow = q.trim().length >= 2 ? `<button type="button" class="mn-row" data-act2="mnseen" data-q="${esc(q.trim())}"><span class="mn-ic">🎬</span><span class="grow">Chercher « ${esc(q.trim())} »<small class="mn-kind">films, séries, livres${canSearchHere("film") ? " · Bingers" : ""} → J’ai vu / lu</small></span></button>` : "";
+  box.innerHTML = seenRow + (MENU.map(menuRow).join("") || `<p class="muted center">Rien d’autre pour « ${esc(q)} ».</p>`);
 }
 function menuGo(i) {
   const x = MENU[i];
@@ -752,14 +753,95 @@ function renderSoft() {
   if (typingHere() && !AL.locked) return void (renderLater = true);
   render();
 }
+// ---------- Widgets de l'écran d'accueil (appli Android) ----------
+const WIDGETS = NATIVE && !!window.Capacitor?.isPluginAvailable?.("BujoWidgets");
+let widgetLast = "";
+let widgetTimer = 0;
+let widgetBusy = false;
+let widgetFirst = false;
+/** La liste de courses montrée par le widget : celle qui a le plus d'articles à acheter. */
+function widgetCoursesList() {
+  const lists = coll("lists").filter((l) => l.kind !== "gallery" && isShoppingList(l));
+  const open = (l) => coll("listItems").filter((i) => i.listId === l.id && !i.done).length;
+  return lists.sort((a, b) => open(b) - open(a) || (a.order ?? 0) - (b.order ?? 0))[0] ?? null;
+}
+/** Ce que les widgets affichent : textes courts seulement (le reste de Bujo reste chiffré). */
+function widgetData() {
+  const t = today();
+  const l = widgetCoursesList();
+  let courses = { listId: "", name: "Courses", icon: "🛒", items: [], more: 0 };
+  if (l) {
+    const items = coll("listItems").filter((i) => i.listId === l.id).sort((a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0));
+    const open = items.filter((i) => !i.done);
+    const doneToday = items.filter((i) => i.done && i.checkedAt === t);
+    const shown = [...open.slice(0, 6), ...doneToday].slice(0, 6);
+    courses = { listId: l.id, name: l.name, icon: l.icon || "🛒", items: shown.map((i) => ({ id: i.id, text: itemLabel(i.text), done: !!i.done })), more: Math.max(0, open.length - shown.filter((x) => !x.done).length) };
+  }
+  const mine = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const page = { date: t, written: !!(mine?.text?.trim() || mine?.boxes?.length), mood: mine?.mood || 0 };
+  const c = myCycle();
+  const cycle = { start: c.lastStart || "", len: c.cycleLen || 28, period: c.periodLen || 5 };
+  return { courses, page, cycle };
+}
+function widgetPush() {
+  if (!WIDGETS || !S.data || AL.locked) return;
+  clearTimeout(widgetTimer);
+  widgetTimer = setTimeout(() => {
+    const d = widgetData();
+    const js = JSON.stringify(d);
+    if (js === widgetLast) return;
+    widgetLast = js;
+    plug("BujoWidgets")?.update(d).catch(() => (widgetLast = ""));
+  }, 1200);
+}
+/** Ce qui a été coché ou choisi sur un widget pendant que l'appli était fermée. */
+async function widgetTakePending() {
+  if (!WIDGETS || !S.data || AL.locked || widgetBusy) return;
+  widgetBusy = true;
+  try {
+    const { actions = [] } = (await plug("BujoWidgets").takePending()) ?? {};
+    for (const a of actions) {
+      if (a.t === "tick" && find("listItems", a.id)) patch("listItems", a.id, { done: !!a.done, checkedAt: a.done ? a.date || today() : undefined });
+      if (a.t === "mood" && a.date) {
+        const e = coll("journal").filter((j) => j.date === a.date).sort((x, y) => y.createdAt - x.createdAt)[0];
+        if (e) patch("journal", e.id, { mood: a.mood || undefined });
+        else if (a.mood) put("journal", { id: uid(), date: a.date, mood: a.mood, text: "", createdAt: Date.now() });
+      }
+    }
+    const { go: to } = (await plug("BujoWidgets").takeLaunch()) ?? {};
+    if (to) widgetGo(to);
+  } catch {
+    // widgets indisponibles : rien à reprendre
+  } finally {
+    widgetBusy = false;
+  }
+}
+/** Ouvrir l'appli là où le widget a été touché. */
+function widgetGo(to) {
+  const [k, id] = String(to).split(":");
+  if (k === "list" || k === "listadd") {
+    go(id && find("lists", id) ? { tab: "listes", list: id, editing: false } : { tab: "listes", list: null });
+    if (k === "listadd") setTimeout(() => document.querySelector("main form.inline-add input")?.focus(), 400);
+  } else if (k === "journal-page") {
+    go({ tab: "plus", more: "journal", jtab: "journal" });
+    setTimeout(() => entrySheet(coll("journal").filter((j) => j.date === today()).sort((a, b) => b.createdAt - a.createdAt)[0]), 300);
+  } else if (k === "cycle") setTimeout(cycleSheet, 200);
+}
+if (WIDGETS) {
+  plug("BujoWidgets")?.addListener?.("launch", () => void widgetTakePending());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && setTimeout(() => void widgetTakePending(), 600));
+}
 function render() {
   renderLater = false;
   try {
     renderScreen();
     // Texte des rappels (envoyé par l'ordinateur) gardé chiffré pour les notifications.
     if (S.data?.prefs?.reminders) void saveReminders(S.data.prefs.reminders).catch(() => {});
+    if (S.data && !AL.locked && !localBtLoaded) (localBtLoaded = true), void loadSecret("bingers").then((v) => (LOCAL_BT = v || ""));
     if (NATIVE && S.data && !AL.locked) {
       void nativeReminders();
+      widgetPush();
+      if (!widgetFirst) (widgetFirst = true), setTimeout(() => void widgetTakePending(), 800);
       if (shared) setTimeout(sharedSheet, 0);
     }
     if (S.data) setTimeout(backfillSeen, 0);
@@ -1283,6 +1365,7 @@ function viewAgenda() {
             }</div>`
           : `<p class="muted center">Rien de prévu ce jour-là.</p>`
       }
+      ${seenDayHtml(d)}
       <section class="card-plain"><h3>État du jour</h3>${marksHtml}</section>
       ${
         soon.length
@@ -1293,6 +1376,84 @@ function viewAgenda() {
       }`,
     foot: `<button class="fab" data-act="newevent" aria-label="Nouvel événement">+</button>`,
   };
+}
+
+// ---------- Vu / lu : l'historique jour par jour, modifiable ----------
+/** Ce qui a été vu, lu ou coché tel jour : films et livres des galeries, épisodes notés, listes cochées (sauf courses). */
+function seenOfDay(d) {
+  const lists = new Map(coll("lists").map((l) => [l.id, l]));
+  const items = coll("listItems").filter((i) => {
+    const l = lists.get(i.listId);
+    return l && l.kind === "gallery" && i.doneAt === d && isFinished(l, i.status);
+  });
+  const names = items.map((i) => fold(itemLabel(i.text)));
+  const logs = coll("dayLogs").filter((l) => l.date === d && (l.tag === SCREEN_TAG.key || l.tag === "lecture") && !names.some((n) => fold(l.text || "").startsWith(n)));
+  const checks = coll("listItems").filter((i) => {
+    const l = lists.get(i.listId);
+    return l && l.kind !== "gallery" && i.done && i.checkedAt === d && !isShoppingList(l);
+  });
+  return [
+    ...items.map((i) => ({ key: "i:" + i.id, icon: lists.get(i.listId).icon || "🎬", title: itemLabel(i.text), sub: lists.get(i.listId).name, img: phUrl(i.image) })),
+    ...logs.map((l) => ({ key: "l:" + l.id, icon: l.tag === "lecture" ? "📚" : "📺", title: l.text, sub: l.minutes ? fmtMin(l.minutes) : "noté dans ma journée" })),
+    ...checks.map((i) => ({ key: "c:" + i.id, icon: lists.get(i.listId).icon || "✅", title: itemLabel(i.text), sub: `coché · ${lists.get(i.listId).name}` })),
+  ];
+}
+function seenDayHtml(d) {
+  const xs = seenOfDay(d);
+  return `<section class="card-plain"><h3>🎬 Vu / lu ${d === today() ? "aujourd’hui" : "ce jour-là"}${xs.length ? ` <small class="muted">${xs.length}</small>` : ""}</h3>
+    ${xs.length ? `<ul class="rows">${xs.map((x) => `<li class="row" data-act="seenedit" data-id="${esc(x.key)}">${x.img ? `<img class="seen-img" src="${x.img}" alt="" />` : `<span class="lt">${esc(x.icon)}</span>`}<span class="grow">${esc(x.title)}<small class="muted d-block">${esc(x.sub)}</small></span><span class="chev">›</span></li>`).join("")}</ul>` : `<p class="muted">Rien de noté.</p>`}
+    <button class="link" data-act="seenadd">+ Ajouter un film, une série, un livre…</button></section>`;
+}
+/** Corriger une entrée : changer le jour, la retirer de la journée, ou la supprimer complètement. */
+function seenEditSheet(key) {
+  const [k, id] = key.split(":");
+  const it = k === "l" ? find("dayLogs", id) : find("listItems", id);
+  if (!it) return;
+  const l = k === "l" ? null : find("lists", it.listId);
+  const title = k === "l" ? it.text : itemLabel(it.text);
+  const date = k === "i" ? it.doneAt : k === "c" ? it.checkedAt : it.date;
+  const img = k === "i" ? phUrl(it.image) : "";
+  openSheet(
+    esc(title),
+    `${img ? `<img class="seen-big" src="${img}" alt="" />` : ""}
+     <p class="fine">${k === "l" ? "Noté dans « Ma journée »" : `Dans la liste « ${esc(l?.name ?? "")} »`}</p>
+     ${uiRows([uiRow("date", k === "c" ? "Coché le" : "Vu ou lu le", `<input type="date" name="date" value="${esc(date)}" max="${today()}" aria-label="Jour" />`)])}
+     <button type="button" class="btn wide soft" data-act2="seenrm" data-id="${esc(key)}">Retirer de cette journée</button>
+     ${k !== "c" ? `<button type="button" class="btn wide danger-soft" data-act2="seendel" data-id="${esc(key)}">🗑 Supprimer complètement (erreur)</button>` : ""}
+     <p class="fine">${k === "i" ? "« Retirer » le remet dans « à voir » ; « Supprimer » l’efface de la liste." : k === "l" ? "L’épisode reste vu dans Séries & films : seule la ligne de la journée part." : "« Retirer » le décoche."}</p>`,
+    {
+      submitLabel: "Enregistrer le jour",
+      sync: (form) => uiSum(form, "date", fmtLong(form.date.value || date).replace(/^\S+ /, "")),
+      submit: (f) => {
+        const nd = f.date && f.date <= today() ? f.date : date;
+        if (nd === date) return;
+        if (k === "i") {
+          patch("listItems", id, { doneAt: nd });
+          for (const lg of coll("dayLogs").filter((x) => x.date === date && fold(x.text || "") === fold(title))) patch("dayLogs", lg.id, { date: nd });
+        } else if (k === "c") patch("listItems", id, { checkedAt: nd });
+        else patch("dayLogs", id, { date: nd });
+        toast(`✓ Déplacé au ${fmtShort(nd)}`);
+      },
+    },
+  );
+}
+function seenRemove(key, hard) {
+  const [k, id] = key.split(":");
+  const it = k === "l" ? find("dayLogs", id) : find("listItems", id);
+  if (!it) return;
+  const title = k === "l" ? it.text : itemLabel(it.text);
+  if (hard && !confirm(`Supprimer « ${title} » complètement ?`)) return;
+  sheetPushed = false;
+  closeSheet(true);
+  vibrate();
+  if (k === "l") remove("dayLogs", id);
+  else if (k === "c") patch("listItems", id, { done: false, checkedAt: undefined });
+  else {
+    for (const lg of coll("dayLogs").filter((x) => x.date === it.doneAt && fold(x.text || "") === fold(title))) remove("dayLogs", lg.id);
+    if (hard || it.prevStatus === "+") remove("listItems", id);
+    else patch("listItems", id, { status: it.prevStatus || statusesOf(find("lists", it.listId))[0], doneAt: undefined, prevStatus: undefined });
+  }
+  toast(hard ? `🗑 « ${title} » supprimé` : `« ${title} » retiré de la journée`);
 }
 
 // ---------- Listes ----------
@@ -2180,6 +2341,7 @@ function viewPlus() {
   const chip = (attrs, icon, label, sub = "") => `<button class="hr-chip" ${attrs}><i>${icon}</i><span>${label}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
   const raccourcis = `<section class="hr-block"><div class="hr-row">
       ${chip('data-act="more" data-id="journal-page"', "📖", "Journal", pages ? `${pages} page${pages > 1 ? "s" : ""}` : "")}
+      ${chip('data-act="more" data-id="images"', "🖼", "Mes images")}
       ${chip('data-act="qago" data-id="vu"', "🎬", "J’ai vu / lu")}
       ${chip('data-act="qago" data-id="activite"', "⏱️", "Activité", mins ? fmtMin(mins) : "")}
       ${chip('data-act="cyclesheet"', "🩸", "Cycle", "")}
@@ -2249,11 +2411,54 @@ function viewSettings() {
         <button data-act="more" data-id="look"><span>🎨</span><span class="grow">Apparence et style</span><span class="chev">›</span></button>
         <button data-act="docksheet"><span>▭</span><span class="grow">Ma barre du bas</span><span class="chev">›</span></button>
         <button data-act="pushsheet"><span>🔔</span><span class="grow">Rappels sur ce téléphone</span><span class="chev">›</span></button>
+        <button data-act="btsheet"><span>🎬</span><span class="grow">Recherche Bingers<small class="muted d-block">${bingersFrom() === "pc" ? "✓ clé reçue de l’ordinateur" : bingersFrom() === "tel" ? "✓ clé entrée sur ce téléphone" : "clé pas encore reçue"}</small></span><span class="chev">›</span></button>
         <button data-act="more" data-id="sync"><span>↻</span><span class="grow">Synchroniser maintenant</span></button>
         <button class="danger" data-act="more" data-id="logout"><span>✕</span><span class="grow">Déconnecter ce téléphone</span></button>
       </div>
       <p class="fine center">Synchronisé avec Bujo sur l’ordinateur, chiffré. Contacts, argent, papiers et mots de passe restent sur l’ordinateur.</p>`,
   };
+}
+
+/** Recherche Bingers : d'où vient la clé, l'entrer à la main, et tester. */
+function btSheet() {
+  const from = bingersFrom();
+  openSheet(
+    "Recherche Bingers",
+    `<p class="fine">${from === "pc" ? "✓ La clé est arrivée de l’ordinateur avec la synchro. Rien à faire." : from === "tel" ? "✓ Une clé a été entrée sur ce téléphone." : "La clé n’est pas encore arrivée de l’ordinateur. Vérifie qu’elle est dans Bujo sur l’ordinateur (Réglages → Bingers) et que l’ordinateur est à jour, puis synchronise. Ou colle-la ici."}</p>
+     ${NATIVE_HTTP ? "" : `<p class="fine">⚠️ La recherche directe marche seulement dans l’appli Android Bujo, pas dans le navigateur.</p>`}
+     ${from === "pc" ? "" : `<label class="f"><span>Clé Bingers (gardée chiffrée sur ce téléphone)</span><input name="bt" type="password" autocomplete="off" placeholder="colle ta clé ici" /></label>${CAN_CLIP ? `<button type="button" class="btn wide soft" data-act2="btpaste">📋 Coller la clé</button>` : ""}`}
+     <button type="button" class="btn wide" data-act2="bttest">🔎 Tester la recherche</button>
+     <p class="fine" data-bttest></p>
+     ${from === "tel" ? `<button type="button" class="link" data-act2="btforget">Oublier la clé de ce téléphone</button>` : ""}`,
+    from === "pc"
+      ? {}
+      : {
+          submitLabel: "Enregistrer la clé",
+          submit: (f) => {
+            const v = String(f.bt || "").trim();
+            if (!v) return false;
+            LOCAL_BT = v;
+            void saveSecret("bingers", v);
+            toast("✓ Clé Bingers enregistrée sur ce téléphone");
+            setTimeout(render, 50);
+          },
+        },
+  );
+}
+async function btTest(form) {
+  const out = form.querySelector("[data-bttest]");
+  const typed = String(form.bt?.value || "").trim();
+  const tok = typed || bingersToken();
+  if (!tok) return void (out.textContent = "Il faut d’abord une clé.");
+  if (!NATIVE_HTTP) return void (out.textContent = "Ouvre l’appli Android Bujo pour tester.");
+  out.textContent = "Recherche de « Dune »…";
+  try {
+    const d = await nhttp(`https://api.bingers.app/v1/search?${new URLSearchParams({ q: "Dune", kind: "movie", limit: "3", lang: "fr" })}`, { headers: { Authorization: `Bearer ${tok}` } });
+    const n = (d?.items ?? []).length;
+    out.textContent = n ? `✓ Ça marche : ${n} résultat${n > 1 ? "s" : ""} trouvé${n > 1 ? "s" : ""}.` : "La recherche répond, mais sans résultat.";
+  } catch (e) {
+    out.textContent = /refusée|401|403/.test(String(e?.message || e)) ? "✕ Bingers refuse cette clé (elle est peut-être fausse ou expirée)." : `✕ Pas de réponse de Bingers (${String(e?.message || e).slice(0, 60)}).`;
+  }
 }
 
 // ---------- Journal : les jours d'avant protégés par un code à 6 chiffres ----------
@@ -2401,7 +2606,7 @@ function viewJournal() {
     return {
       back: true,
       title: "Mes images",
-      script: `${coll("photos").length} image${coll("photos").length > 1 ? "s" : ""}`,
+      script: "toutes, mois par mois",
       head: seg,
       body: photosHtml(),
       foot: `<label class="fab" aria-label="Ajouter des images">📷<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${today()}" hidden /></label>`,
@@ -2659,16 +2864,83 @@ const photoCell = (p, cls = "") => {
   const u = phUrl(p.src);
   return `<button type="button" class="phc ${cls}" data-act="photo" data-id="${p.id}">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" loading="lazy" />` : `<span>🖼️</span>`}${p.date ? `<i>${Number(p.date.slice(8))}</i>` : ""}${p.fav ? "<b>⭐</b>" : ""}</button>`;
 };
+/**
+ * Toutes les images de l'appli : photos du jour, images des moodboards, images des listes.
+ * Chacune avec un jour (celui de la photo, sinon celui où elle a été ajoutée ou cochée).
+ */
+function allImages() {
+  const out = [];
+  for (const p of coll("photos")) out.push({ k: "p" + p.id, src: "jour", url: phUrl(p.src), date: p.date || "", fav: !!p.fav, act: "photo", id: p.id, label: p.caption || "" });
+  for (const pr of coll("projects").filter((x) => !x.archived)) {
+    const d = isoOf(new Date(pr.updatedAt || pr.createdAt || Date.now()));
+    for (const b of (pr.board ?? []).filter((x) => x.type === "image" && x.src)) out.push({ k: "b" + b.id, src: "mood", url: boardPic(b.src), date: d, act: "imgopen", id: "b:" + pr.id + ":" + b.id, label: pr.name });
+  }
+  const lists = new Map(coll("lists").map((l) => [l.id, l]));
+  for (const it of coll("listItems").filter((x) => x.image && lists.has(x.listId))) {
+    const l = lists.get(it.listId);
+    const d = it.doneAt || it.checkedAt || isoOf(new Date(it.createdAt || Date.now()));
+    out.push({ k: "l" + it.id, src: l.kind === "gallery" && !l.gift ? "affiche" : "liste", url: phUrl(it.image), date: d, act: "imgopen", id: "l:" + it.id, label: `${itemLabel(it.text)} · ${l.name}` });
+  }
+  return out.filter((x) => x.url).sort((a, b) => b.date.localeCompare(a.date));
+}
+const IMG_FILTERS = [
+  ["", "Tout"],
+  ["jour", "📷 Du jour"],
+  ["mood", "🎨 Moodboards"],
+  ["liste", "📚 Listes"],
+  ["affiche", "🎬 Affiches"],
+  ["fav", "⭐ Favorites"],
+];
+const imgKeep = (f) => (x) => (f === "fav" ? x.fav : f ? x.src === f : x.src !== "affiche");
+const imgCell = (x) => `<button type="button" class="phc" data-act="${x.act}" data-id="${esc(x.id)}"><img src="${x.url}" alt="${esc(x.label)}" loading="lazy" />${x.src === "mood" ? "<b>🎨</b>" : x.src !== "jour" ? "<b>📚</b>" : x.fav ? "<b>⭐</b>" : ""}</button>`;
+const monthName = (mm) => {
+  const n = MONTHS[Number(mm.slice(5)) - 1];
+  return `${n.charAt(0).toUpperCase()}${n.slice(1)} ${mm.slice(0, 4)}`;
+};
 function photosHtml() {
-  const fav = N.phfav;
-  const list = allPhotos().filter((p) => !fav || p.fav);
-  const months = new Map();
-  for (const p of list.filter((x) => x.date)) months.set(p.date.slice(0, 7), [...(months.get(p.date.slice(0, 7)) ?? []), p]);
+  const f = N.imsrc || "";
+  const every = allImages();
+  // « Tout » : sans les affiches des films et livres (trop nombreuses), qui ont leur filtre.
+  const list = every.filter(imgKeep(f));
   const free = list.filter((x) => !x.date);
-  return `<label class="ph-free-add">📌 Ajouter des images sans jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="" hidden /></label>
-    ${free.length ? `<section class="phm"><h3 style="text-transform:none">📌 Sans jour <small>${free.length}</small></h3><div class="phg">${free.map((p) => photoCell(p)).join("")}</div></section>` : ""}
-    <div class="ev-chips ph-filter"><button class="chip ${!fav ? "on" : ""}" data-act="phfav" data-id="">Tout · ${coll("photos").length}</button><button class="chip ${fav ? "on" : ""}" data-act="phfav" data-id="1">⭐ Favorites</button></div>
-    ${[...months.entries()].map(([m, ps]) => `<section class="phm"><h3>${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)} <small>${ps.length}</small></h3><div class="phg">${ps.map((p) => photoCell(p)).join("")}</div></section>`).join("") || (free.length ? "" : `<p class="empty">${fav ? "Aucune image favorite pour l’instant." : "Pas encore d’image. Ajoute-en avec 📷 sous ta page du jour."}</p>`)}`;
+  const months = new Map();
+  for (const x of list.filter((x) => x.date)) months.set(x.date.slice(0, 7), [...(months.get(x.date.slice(0, 7)) ?? []), x]);
+  const chips = `<div class="ev-chips ph-filter">${IMG_FILTERS.map(([k, l]) => {
+    const n = every.filter(imgKeep(k)).length;
+    return n || !k ? `<button class="chip ${f === k ? "on" : ""}" data-act="imsrc" data-id="${k}">${l} · ${n}</button>` : "";
+  }).join("")}</div>`;
+  const m = N.immonth && months.has(N.immonth) ? N.immonth : null;
+  if (m) {
+    const days = new Map();
+    for (const x of months.get(m)) days.set(x.date, [...(days.get(x.date) ?? []), x]);
+    const keys = [...months.keys()];
+    const k = keys.indexOf(m);
+    return `${chips}
+      <div class="im-mhead"><button class="im-nav" data-act="immonth" data-id="${keys[k + 1] ?? ""}" ${keys[k + 1] ? "" : "disabled"} aria-label="Mois d’avant">‹</button><button class="link" data-act="immonth" data-id="">Tous les mois</button><b>${monthName(m)}</b><button class="im-nav" data-act="immonth" data-id="${keys[k - 1] ?? ""}" ${keys[k - 1] ? "" : "disabled"} aria-label="Mois d’après">›</button></div>
+      ${[...days.entries()].map(([d, xs]) => `<section class="phm"><h3 style="text-transform:none">${esc(fmtDay(d))} <small>${xs.length}</small></h3><div class="phg">${xs.map(imgCell).join("")}</div></section>`).join("")}`;
+  }
+  const mosaic = (xs) => {
+    const pick = [...xs.filter((x) => x.fav), ...xs.filter((x) => !x.fav)].slice(0, 5);
+    return `<div class="im-mosaic n${pick.length}">${pick.map((x) => `<i><img src="${x.url}" alt="" loading="lazy" /></i>`).join("")}</div>`;
+  };
+  return `${chips}
+    <label class="ph-free-add">📌 Ajouter des images sans jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="" hidden /></label>
+    ${free.length ? `<section class="phm"><h3 style="text-transform:none">📌 Sans jour <small>${free.length}</small></h3><div class="phg">${free.map(imgCell).join("")}</div></section>` : ""}
+    ${[...months.entries()].map(([mm, xs]) => `<button class="im-month" data-act="immonth" data-id="${mm}"><span class="im-mt"><b>${monthName(mm)}</b><small>${xs.length} image${xs.length > 1 ? "s" : ""} ›</small></span>${mosaic(xs)}</button>`).join("") || (free.length ? "" : `<p class="empty">Pas encore d’image. Ajoute-en avec 📷 sous ta page du jour.</p>`)}`;
+}
+/** Une image d'un moodboard ou d'une liste, en grand, avec un bouton pour y aller. */
+function imgOpenSheet(id) {
+  const [kind, a, b] = id.split(":");
+  if (kind === "b") {
+    const pr = find("projects", a);
+    const it = pr?.board?.find((x) => x.id === b);
+    if (!it) return;
+    return openSheet(esc(pr.name), `<img class="im-big" src="${boardPic(it.src)}" alt="" /><p class="fine">🎨 Dans le moodboard du projet « ${esc(pr.name)} »</p><button type="button" class="btn wide" data-act2="imgo" data-id="p:${esc(pr.id)}">Ouvrir le projet ›</button>`);
+  }
+  const it = find("listItems", a);
+  const l = it && find("lists", it.listId);
+  if (!it || !l) return;
+  return openSheet(esc(itemLabel(it.text)), `<img class="im-big" src="${phUrl(it.image)}" alt="" /><p class="fine">${esc(l.icon || "📚")} Dans la liste « ${esc(l.name)} »</p><button type="button" class="btn wide" data-act2="imgo" data-id="l:${esc(l.id)}">Ouvrir la liste ›</button>`);
 }
 /** Une image en grand : légende, favorite, souvenirs, date, voir la page, supprimer. */
 function photoSheet(p) {
@@ -3367,13 +3639,18 @@ async function nhttp(url, { headers = {}, image = false } = {}) {
   const ct = h["Content-Type"] || h["content-type"] || "image/jpeg";
   return typeof r.data === "string" ? (r.data.startsWith("data:") ? r.data : `data:${ct};base64,${r.data}`) : "";
 }
-const canSearchHere = (source) => NATIVE_HTTP && (source === "livre" || !!S.data?.prefs?.bingers?.token);
+/** Clé Bingers : envoyée par l'ordinateur (synchro chiffrée), sinon entrée dans les Réglages de ce téléphone. */
+let LOCAL_BT = "";
+let localBtLoaded = false;
+const bingersToken = () => S.data?.prefs?.bingers?.token || LOCAL_BT;
+const bingersFrom = () => (S.data?.prefs?.bingers?.token ? "pc" : LOCAL_BT ? "tel" : "");
+const canSearchHere = (source) => NATIVE_HTTP && (source === "livre" || !!bingersToken());
 /** Chercher depuis le téléphone : films et séries dans Bingers, livres dans Open Library (puis Google Livres). */
 async function phoneSearch(source, q) {
   if (source === "film" || source === "serie") {
     const kind = source === "film" ? "movie" : "show";
     const u = `https://api.bingers.app/v1/search?${new URLSearchParams({ q, kind, limit: "8", lang: "fr" })}`;
-    const d = await nhttp(u, { headers: { Authorization: `Bearer ${S.data.prefs.bingers.token}` } });
+    const d = await nhttp(u, { headers: { Authorization: `Bearer ${bingersToken()}` } });
     return (d.items ?? []).map((x) => ({
       title: x.title,
       meta: [x.year, x.original_title, (x.genres ?? []).slice(0, 2).join(", ")].filter(Boolean).join(" · "),
@@ -4245,6 +4522,38 @@ $sheet.addEventListener("click", (e) => {
     vibrate();
     return setMoment(el.dataset.t, el.dataset.k);
   }
+  if (el.dataset.act2 === "bttest") return void btTest(el.closest("form"));
+  if (el.dataset.act2 === "btpaste") {
+    const f = el.closest("form");
+    return void plug("Clipboard")?.read().then((r) => r?.value && (f.bt.value = r.value.trim()));
+  }
+  if (el.dataset.act2 === "btforget") {
+    LOCAL_BT = "";
+    void saveSecret("bingers", "");
+    closeSheet();
+    setTimeout(render, 50);
+    return toast("Clé oubliée sur ce téléphone");
+  }
+  if (el.dataset.act2 === "seenrm" || el.dataset.act2 === "seendel") return seenRemove(el.dataset.id, el.dataset.act2 === "seendel");
+  if (el.dataset.act2 === "mnseen") {
+    const q = el.dataset.q || "";
+    sheetPushed = false;
+    closeSheet(true);
+    consumedSheet();
+    const f = $sheet.querySelector("form");
+    if (f && q) {
+      f.text.value = q;
+      f.text.dispatchEvent(new Event("input", { bubbles: true }));
+      setTimeout(() => f.querySelector('[data-act2="csearch"]') && csStart(f), 60);
+    }
+    return;
+  }
+  if (el.dataset.act2 === "imgo") {
+    const [k, v] = el.dataset.id.split(":");
+    sheetPushed = false;
+    closeSheet(true);
+    return k === "p" ? go({ tab: "plus", more: "projets", ptab: "projets", project: v }) : go({ tab: "listes", list: v, editing: false });
+  }
   if (el.dataset.act2 === "horg") {
     const L = homeLayout();
     const { k, d } = el.dataset;
@@ -4500,6 +4809,12 @@ $app.addEventListener("click", (e) => {
       return warrantySheet();
     case "cyclesheet":
       return cycleSheet();
+    case "btsheet":
+      return btSheet();
+    case "seenedit":
+      return seenEditSheet(id);
+    case "seenadd":
+      return consumedSheet();
     case "qago":
       return quickAddGo(id);
     case "homeorg":
@@ -4564,6 +4879,7 @@ $app.addEventListener("click", (e) => {
       if (id === "journal" || id === "journee") return go({ more: "journal", jtab: id });
       // Accueil → la page du jour dans le Journal.
       if (id === "journal-page") return go({ tab: "plus", more: "journal", jtab: "journal" });
+      if (id === "images") return go({ tab: "plus", more: "journal", jtab: "images", immonth: null });
       if (id === "projets" || id === "appart") return go({ more: "projets", ptab: id, project: null });
       if (id === "mois") return go({ more: "mois", rmonth: today().slice(0, 7), project: null });
       if (id === "annee") return go({ more: "annee", ryear: today().slice(0, 4), project: null });
@@ -4713,6 +5029,15 @@ $app.addEventListener("click", (e) => {
     case "newevent":
       return eventSheet();
     // Listes
+    case "imsrc":
+      N.imsrc = id || "";
+      return render();
+    case "immonth":
+      N.immonth = id || null;
+      render();
+      return window.scrollTo({ top: 0, behavior: "smooth" });
+    case "imgopen":
+      return imgOpenSheet(id);
     case "openlist":
       if (id === "@soiree") (SO.started = false), (SO.round = 1);
       return go({ list: id, editing: false });
