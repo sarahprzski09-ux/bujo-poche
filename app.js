@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v77";
+const APP_VERSION = "bujo-poche-v79";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -2380,7 +2380,7 @@ function viewPlus() {
       <textarea class="hm-jtext hj-text" data-k="home-journal" rows="3" placeholder="Écris ici…">${esc(mine?.text ?? "")}</textarea>
       <div class="hj-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}" aria-label="Humeur ${i + 1}">${m}</button>`).join("")}</div>
       <div class="hj-acts">${PASTE_BTN('textarea[data-k="home-journal"]')}<label class="hj-btn" aria-label="Ajouter des photos du jour">📷 Photo<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label><small class="hm-jsaved" id="hm-jsaved"></small></div>
-      ${pics.length ? `<div class="hm-pics">${pics.slice(-8).map((ph) => { const u = phUrl(ph.src); return `<button class="hm-pic" data-act="photo" data-id="${ph.id}">${u ? `<img src="${u}" alt="" loading="lazy" />` : "🖼️"}</button>`; }).join("")}</div>` : ""}
+      ${pics.length || PH_PENDING.get(t) ? `<div class="hm-pics">${pics.slice(-8).map((ph) => { const u = phUrl(ph.src); return `<button class="hm-pic ${Date.now() - (ph.createdAt || 0) < 4000 ? "ph-fresh" : ""}" data-act="photo" data-id="${ph.id}">${u ? `<img src="${u}" alt="" loading="lazy" />` : "🖼️"}</button>`; }).join("")}${phWait(t)}</div>` : ""}
     </section>`;
   const evs = eventsBetween(t, t).filter((x) => x.ev.kind !== "travail").sort((a, b) => (a.ev.start || "").localeCompare(b.ev.start || ""));
   const card = (inner, c, attrs = "") => `<div class="hc-card" style="--c:var(--pop${c})" ${attrs}>${inner}</div>`;
@@ -2885,18 +2885,27 @@ async function fileToJpeg(file, max = 1280, q = 0.82) {
   g.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", q);
 }
+/** Photos en cours de préparation, par jour : des cases qui scintillent en attendant. */
+const PH_PENDING = new Map();
+const phWait = (d) => Array.from({ length: PH_PENDING.get(d) || 0 }, () => `<span class="ph-wait" aria-label="Image en cours d’ajout"></span>`).join("");
 async function addDayPhotos(files, day) {
   const list = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
   if (!list.length) return;
+  const d = day == null ? today() : day;
+  PH_PENDING.set(d, (PH_PENDING.get(d) || 0) + list.length);
+  render();
   toast(`📷 Ajout de ${list.length} image${list.length > 1 ? "s" : ""}…`);
   let n = 0;
   for (const f of list) {
     try {
-      put("photos", { id: uid(), date: day == null ? today() : day, src: await fileToJpeg(f), createdAt: Date.now() });
+      put("photos", { id: uid(), date: d, src: await fileToJpeg(f), createdAt: Date.now() });
       n++;
     } catch {
       // image illisible : ignorée
     }
+    PH_PENDING.set(d, Math.max(0, (PH_PENDING.get(d) || 1) - 1));
+    if (!PH_PENDING.get(d)) PH_PENDING.delete(d);
+    render(); // tout de suite, même si un champ de texte est ouvert
   }
   vibrate();
   toast(n ? `✓ ${n} image${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}` : "Cette image ne s’ouvre pas.");
@@ -2909,9 +2918,9 @@ function photoStripHtml(d) {
   return `<div class="phs"><p class="phs-l">Mes images du jour${list.length ? ` · ${list.length}` : ""}</p><div class="phs-row">${list
     .map((p) => {
       const u = phUrl(p.src);
-      return `<button type="button" class="phs-th" data-act="photo" data-id="${p.id}">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" loading="lazy" />` : `<span>🖼️</span>`}${p.fav ? "<i>⭐</i>" : ""}</button>`;
+      return `<button type="button" class="phs-th ${Date.now() - (p.createdAt || 0) < 4000 ? "ph-fresh" : ""}" data-act="photo" data-id="${p.id}">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" loading="lazy" />` : `<span>🖼️</span>`}${p.fav ? "<i>⭐</i>" : ""}</button>`;
     })
-    .join("")}<label class="phs-add">📷<small>ajouter</small><input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${d}" hidden /></label></div></div>`;
+    .join("")}${phWait(d)}<label class="phs-add">📷<small>ajouter</small><input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${d}" hidden /></label></div></div>`;
 }
 /** Grille d'images (mois ou galerie), avec le jour sur chaque image. */
 const photoCell = (p, cls = "") => {
@@ -2997,6 +3006,40 @@ function imgOpenSheet(id) {
   return openSheet(esc(itemLabel(it.text)), `<img class="im-big" src="${phUrl(it.image)}" alt="" /><p class="fine">${esc(l.icon || "📚")} Dans la liste « ${esc(l.name)} »</p><button type="button" class="btn wide" data-act2="imgo" data-id="l:${esc(l.id)}">Ouvrir la liste ›</button>`);
 }
 /** Une image en grand : légende, favorite, souvenirs, date, voir la page, supprimer. */
+/**
+ * Ressortir une image de Bujo : dans l'appli Android, la fenêtre « Partager » (Galerie / Photos, WhatsApp, mail…) ;
+ * ailleurs, le partage du navigateur, sinon un téléchargement.
+ */
+async function sharePhoto(src, name) {
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    c.getContext("2d").drawImage(img, 0, 0);
+    const dataUrl = c.toDataURL("image/jpeg", 0.92);
+    const FS = plug("Filesystem"), SH = plug("Share");
+    if (NATIVE && FS && SH) {
+      const w = await FS.writeFile({ path: name, data: dataUrl.split(",")[1], directory: "CACHE" });
+      await SH.share({ title: "Image Bujo", files: [w.uri], dialogTitle: "Enregistrer ou partager l’image" });
+      return;
+    }
+    const bin = atob(dataUrl.split(",")[1]);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const blob = new Blob([u8], { type: "image/jpeg" });
+    const file = new File([blob], name, { type: "image/jpeg" });
+    if (navigator.canShare?.({ files: [file] })) return void (await navigator.share({ files: [file], title: "Image Bujo" }));
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = name;
+    a.click();
+  } catch (e) {
+    if (!/cancel|abort/i.test(String(e?.message || e))) toast("Impossible de partager cette image");
+  }
+}
 function photoSheet(p) {
   if (!p) return;
   const u = phUrl(p.src);
@@ -3004,6 +3047,7 @@ function photoSheet(p) {
     "",
     `<div class="evf">
        <div class="ph-big">${u ? `<img src="${u}" alt="${esc(p.caption ?? "")}" />` : `<span>🖼️ L’image arrive…</span>`}</div>
+       ${u ? `<button type="button" class="btn wide soft" data-act2="phshare" data-id="${p.id}">📤 Enregistrer / partager</button>` : ""}
        <input class="ev-title" name="caption" value="${esc(p.caption ?? "")}" placeholder="Une légende (facultatif)" aria-label="Légende" />
        <div class="ev-chips">
          <label class="evc"><input type="checkbox" name="fav" ${p.fav ? "checked" : ""} /><span>⭐ Favorite</span></label>
@@ -4719,6 +4763,12 @@ $sheet.addEventListener("click", (e) => {
     return sheetSync?.(form);
   }
   if (el.dataset.act2 === "follow") return void followShow(el.closest("form"), el.dataset.name, el);
+  if (el.dataset.act2 === "phshare") {
+    const p = find("photos", el.dataset.id);
+    const u = p && phUrl(p.src);
+    if (u) void sharePhoto(u, `bujo-${p.date || "image"}-${p.id.slice(0, 4)}.jpg`);
+    return;
+  }
   if (el.dataset.act2 === "bttest") return void btTest(el.closest("form"));
   if (el.dataset.act2 === "btpaste") {
     const f = el.closest("form");
