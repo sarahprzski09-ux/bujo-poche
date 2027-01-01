@@ -126,12 +126,28 @@ export function bind(render, status) {
   onStatus = status;
 }
 
+// Copie locale chiffrée de tout l'état. Gardée dans IndexedDB (plusieurs centaines de Mo) et non plus
+// dans le localStorage (≈ 5 Mo) : avec des photos, la copie dépassait la place et n'était plus enregistrée.
+let cacheBusy = null;
+let cacheAgain = false;
 async function saveCache() {
   if (!S.key || !S.data) return;
-  lsSet(LS_CACHE, await sealText(S.key, JSON.stringify({ data: S.data, sha: S.sha, remoteFp: S.remoteFp })));
+  if (cacheBusy) {
+    cacheAgain = true;
+    return cacheBusy;
+  }
+  cacheBusy = (async () => {
+    do {
+      cacheAgain = false;
+      const enc = await sealText(S.key, JSON.stringify({ data: S.data, sha: S.sha, remoteFp: S.remoteFp }));
+      await dbSet("k", "cache", enc);
+    } while (cacheAgain);
+    if (localStorage.getItem(LS_CACHE)) lsSet(LS_CACHE, null); // ancienne copie (localStorage) : libérée
+  })().finally(() => (cacheBusy = null));
+  return cacheBusy;
 }
 async function loadCache() {
-  const enc = lsGet(LS_CACHE);
+  const enc = (await dbGet("k", "cache")) || lsGet(LS_CACHE);
   if (!enc || !S.key) return;
   try {
     const c = JSON.parse(await openText(S.key, enc.iv, enc.data));
@@ -361,6 +377,7 @@ async function logoutKey(msg) {
 }
 export async function forgetAll() {
   await dbSet("k", "key", null);
+  await dbSet("k", "cache", null);
   await dbClear("b");
   lsSet(LS_CONFIG, null);
   lsSet(LS_CACHE, null);
