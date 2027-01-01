@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v82";
+const APP_VERSION = "bujo-poche-v85";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -2956,7 +2956,8 @@ const IMG_FILTERS = [
   ["affiche", "🎬 Affiches"],
   ["fav", "⭐ Favorites"],
 ];
-const imgKeep = (f) => (x) => (f === "fav" ? x.fav : f ? x.src === f : x.src !== "affiche");
+// « Tout » (et les mosaïques des mois) : sans les affiches ni les images des projets, qui ont leur filtre.
+const imgKeep = (f) => (x) => (f === "fav" ? x.fav : f ? x.src === f : x.src !== "affiche" && x.src !== "mood");
 const imgCell = (x) => `<button type="button" class="phc" data-act="${x.act}" data-id="${esc(x.id)}">${x.url ? `<img src="${x.url}" alt="${esc(x.label)}" loading="lazy" />` : `<span class="ph-wait" style="width:100%;height:100%" aria-label="Image en cours de chargement"></span>`}${x.src === "mood" ? "<b>🎨</b>" : x.src !== "jour" ? "<b>📚</b>" : x.fav ? "<b>⭐</b>" : ""}</button>`;
 const monthName = (mm) => {
   const n = MONTHS[Number(mm.slice(5)) - 1];
@@ -3474,6 +3475,69 @@ async function nativeReminders(force = false) {
 // Partager vers Bujo (YouTube, Twitch, liens, textes) depuis n'importe quelle appli.
 let shared = null;
 const LINK = /https?:\/\/\S+/i;
+/** Date lue dans le nom d'une photo (IMG_20240512_…, PXL_20240512…, 2024-05-12…), sinon rien. */
+function dateInName(name) {
+  const m = /(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])/.exec(name || "");
+  const d = m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+  return d && d <= today() ? d : "";
+}
+/** Photos partagées depuis la galerie : on demande le jour, puis elles vont dans « Mes images ». */
+async function sharedPhotos(imgs) {
+  const FS = plug("Filesystem");
+  if (!FS) return toast("Installe la dernière version de l’appli Bujo pour partager des photos.");
+  const files = [];
+  for (const f of imgs) {
+    try {
+      const { data } = await FS.readFile({ path: f.uri });
+      const bin = atob(data);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const dn = dateInName(f.name);
+      const file = new File([u8], f.name || "photo.jpg", { type: f.mimeType, lastModified: dn ? new Date(`${dn}T12:00:00`).getTime() : Date.now() });
+      file.__dn = dn;
+      files.push({ file, url: `data:${f.mimeType};base64,${data}` });
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  if (!files.length) return toast("Ces photos ne s’ouvrent pas.");
+  const t = today();
+  const named = files.filter((x) => x.file.__dn);
+  const opts = [
+    ...(named.length ? [["own", named.length === files.length && new Set(named.map((x) => x.file.__dn)).size === 1 ? `📷 Le jour de la photo (${fmtLong(named[0].file.__dn).replace(/^\S+ /, "")}${named[0].file.__dn.slice(0, 4) !== t.slice(0, 4) ? " " + named[0].file.__dn.slice(0, 4) : ""})` : "📷 Le jour de chaque photo"]] : []),
+    [t, "Aujourd’hui"],
+    [addDays(t, -1), "Hier"],
+    ["pick", "📅 Un autre jour"],
+    ["free", "📌 Sans jour"],
+  ];
+  openSheet(
+    `📷 ${files.length} photo${files.length > 1 ? "s" : ""} partagée${files.length > 1 ? "s" : ""}`,
+    `<div class="sh-pics">${files.slice(0, 8).map((x) => `<img src="${x.url}" alt="" />`).join("")}${files.length > 8 ? `<span>+${files.length - 8}</span>` : ""}</div>
+     ${fld("Le jour", radios("when", opts, opts[0][0]))}
+     ${uiRows([uiRow("day", "Autre jour", `<input type="date" name="day" value="${addDays(t, -2)}" max="${t}" aria-label="Jour des photos" />`)])}
+     <p class="fine">Elles vont dans « Mes images »${named.length && named.length < files.length ? " ; celles sans date connue prennent la date d’aujourd’hui" : ""}.</p>`,
+    {
+      submitLabel: "Ajouter",
+      sync: (form) => {
+        uiSum(form, "day", calLabel(form.day.value || today()).replace(/^\S+ /, ""));
+        // Toucher la date choisit « Un autre jour ».
+        if (form.__wired) return;
+        form.__wired = true;
+        form.day?.addEventListener("input", () => {
+          const r = form.querySelector('input[name="when"][value="pick"]');
+          if (r) r.checked = true;
+        });
+      },
+      submit: (f) => {
+        const list = files.map((x) => x.file);
+        if (f.when === "own") return void addDayPhotos(list, t, { own: true });
+        if (f.when === "free") return void addDayPhotos(list, "");
+        const d = f.when === "pick" ? (f.day && f.day <= t ? f.day : t) : f.when;
+        void addDayPhotos(list, d);
+      },
+    },
+  );
+}
 function sharedSheet() {
   if (!shared || !S.data) return;
   const s = shared;
@@ -3482,6 +3546,8 @@ function sharedSheet() {
   const url = (text.match(LINK) ?? [""])[0].replace(/[).,]+$/, "");
   const video = url && VIDEO_LINK.test(url);
   const vList = coll("lists").find((l) => l.kind === "gallery" && l.source === "video");
+  const imgs = (s.files ?? []).filter((f) => (f.mimeType || "").startsWith("image/") && f.uri);
+  if (imgs.length) return void sharedPhotos(imgs);
   if (!text) return toast("Seuls les liens et les textes peuvent être partagés vers Bujo pour l’instant.");
   if (video && vList) {
     const t = today();
@@ -4389,6 +4455,115 @@ const uiTiles = (name, opts, cur, cls = "") =>
   `<div class="ev-tiles ${cls}">${opts.map(([v, ic, label, c]) => `<label class="ev-tile" style="--c:${c}"><input type="radio" name="${name}" value="${esc(v)}" ${String(cur) === String(v) ? "checked" : ""} /><span><i>${ic}</i>${label}</span></label>`).join("")}</div>`;
 const uiChips = (name, opts, cur) =>
   `<div class="ev-chips">${opts.map(([v, label, c]) => `<label class="evc ${c ? "col" : ""}" ${c ? `style="--c:${c}"` : ""}><input type="radio" name="${name}" value="${esc(v)}" ${String(cur) === String(v) ? "checked" : ""} /><span>${label}</span></label>`).join("")}</div>`;
+/* ---------- Choisir un jour : un calendrier à la place du champ date du téléphone ---------- */
+const CAL_VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+const calLabel = (v) => (v ? `${fmtLong(v)}${v.slice(0, 4) !== today().slice(0, 4) ? ` ${v.slice(0, 4)}` : ""}` : "Choisir un jour");
+function calEnhance(root) {
+  const list = root.matches?.('input[type="date"]') ? [root] : [...(root.querySelectorAll?.('input[type="date"]') ?? [])];
+  for (const inp of list) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `${inp.className} cal-btn`.trim();
+    b.style.cssText = inp.style.cssText;
+    b.setAttribute("aria-label", inp.getAttribute("aria-label") || "Choisir un jour");
+    inp.type = "hidden";
+    const refresh = () => (b.innerHTML = `<span aria-hidden="true">📅</span><b>${esc(calLabel(CAL_VALUE.get.call(inp)))}</b><i aria-hidden="true">›</i>`);
+    Object.defineProperty(inp, "value", { configurable: true, get: () => CAL_VALUE.get.call(inp), set: (v) => (CAL_VALUE.set.call(inp, v), refresh()) });
+    inp.showPicker = () => openCal(inp);
+    new MutationObserver(() => (b.style.display = inp.style.display)).observe(inp, { attributes: true, attributeFilter: ["style"] });
+    b.addEventListener("click", (e) => (e.preventDefault(), openCal(inp)));
+    inp.after(b);
+    refresh();
+    // Une rangée qui ne contient que ce jour : la toucher ouvre tout de suite le calendrier.
+    const row = inp.closest("details.ev-row");
+    if (row && row.querySelectorAll(".ev-rbody input:not([type=hidden]), .ev-rbody select, .ev-rbody textarea, .ev-rbody button:not(.cal-btn)").length === 0) {
+      row.querySelector("summary")?.addEventListener("click", (e) => (e.preventDefault(), openCal(inp)));
+      b.style.display = "none";
+    }
+  }
+}
+new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && calEnhance(n)))).observe(document.body, { childList: true, subtree: true });
+function openCal(inp) {
+  const t = today();
+  const max = inp.max || "";
+  const min = inp.min || "";
+  const ok = (d) => (!max || d <= max) && (!min || d >= min);
+  let cur = (inp.value || (max && max < t ? max : t)).slice(0, 7);
+  let years = false;
+  document.querySelector(".cal-layer")?.remove();
+  const el = document.createElement("div");
+  el.className = "cal-layer";
+  const close = () => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 180);
+  };
+  const pick = (d) => {
+    inp.value = d;
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    inp.dispatchEvent(new Event("change", { bubbles: true }));
+    vibrate();
+    close();
+  };
+  const shift = (k) => {
+    const [y, m] = cur.split("-").map(Number);
+    const x = new Date(y, m - 1 + k, 1);
+    cur = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const draw = () => {
+    const [y, m] = cur.split("-").map(Number);
+    const off = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+    const n = new Date(y, m, 0).getDate();
+    let cells = "<i></i>".repeat(off);
+    for (let k = 1; k <= n; k++) {
+      const d = `${cur}-${String(k).padStart(2, "0")}`;
+      cells += `<button type="button" data-d="${d}" class="${d === t ? "today" : ""} ${d === inp.value ? "on" : ""}" ${ok(d) ? "" : "disabled"}>${k}</button>`;
+    }
+    const top = Math.max(Number((max || t).slice(0, 4)), Number(t.slice(0, 4)) + (max ? 0 : 2));
+    const ys = Array.from({ length: 30 }, (_, i) => top - i).filter((x) => !min || x >= Number(min.slice(0, 4)));
+    const quick = [[t, "Aujourd’hui"], [addDays(t, -1), "Hier"], [addDays(t, 1), "Demain"]].filter(([d]) => ok(d)).slice(0, 2);
+    el.innerHTML = `<div class="cal-veil" data-c="x"></div>
+      <div class="cal-card" role="dialog" aria-label="Choisir un jour">
+        <div class="cal-head">
+          <button type="button" data-c="prev" aria-label="Mois précédent" ${years ? "hidden" : ""}>‹</button>
+          <button type="button" class="cal-title" data-c="years" aria-label="Choisir l’année">${years ? "Quelle année ?" : monthName(cur)} <small>▾</small></button>
+          <button type="button" data-c="next" aria-label="Mois suivant" ${years ? "hidden" : ""}>›</button>
+        </div>
+        ${years
+          ? `<div class="cal-years">${ys.map((x) => `<button type="button" data-y="${x}" class="${x === y ? "on" : ""}">${x}</button>`).join("")}</div>`
+          : `<div class="cal-wd">${["L", "M", "M", "J", "V", "S", "D"].map((x) => `<span>${x}</span>`).join("")}</div><div class="cal-grid">${cells}</div>`}
+        <div class="cal-quick">${quick.map(([d, l]) => `<button type="button" data-d="${d}">${l}</button>`).join("")}<button type="button" data-c="x" class="cal-cancel">Annuler</button></div>
+      </div>`;
+  };
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-d],[data-c],[data-y]");
+    if (!b || b.disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (b.dataset.d) return pick(b.dataset.d);
+    if (b.dataset.y) {
+      cur = `${b.dataset.y}${cur.slice(4)}`;
+      years = false;
+      return draw();
+    }
+    const c = b.dataset.c;
+    if (c === "x") return close();
+    if (c === "prev") shift(-1);
+    if (c === "next") shift(1);
+    if (c === "years") years = !years;
+    draw();
+  });
+  // Glisser à gauche / à droite : mois suivant / précédent.
+  let x0 = null;
+  el.addEventListener("touchstart", (e) => (x0 = e.touches[0].clientX), { passive: true });
+  el.addEventListener("touchend", (e) => {
+    if (x0 == null || years) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 50) (shift(dx < 0 ? 1 : -1), draw());
+  });
+  draw();
+  document.body.appendChild(el);
+}
 const uiRow = (k, label, body) => `<details class="ev-row"><summary>${label}<span class="ev-sum" data-sum="${k}"></span></summary><div class="ev-rbody">${body}</div></details>`;
 const uiRows = (rows) => `<div class="ev-rows">${rows.filter(Boolean).join("")}</div>`;
 const uiVal = (form, n) => form.querySelector(`[name="${n}"]:checked`)?.value ?? form.querySelector(`[name="${n}"]`)?.value ?? "";
@@ -4420,6 +4595,13 @@ $sheet.addEventListener("change", (e) => {
 $sheet.addEventListener("change", (e) => {
   if (e.target.dataset?.act !== "dayphotos") return;
   const day = e.target.dataset.day;
+  if (e.target.dataset.close) {
+    // Depuis le + de l'agenda : les photos partent, la fenêtre se ferme.
+    void addDayPhotos(e.target.files, day);
+    e.target.value = "";
+    sheetPushed = false;
+    return closeSheet(true);
+  }
   void addDayPhotos(e.target.files, day).then(() => {
     const strip = $sheet.querySelector(".phs");
     if (strip) strip.outerHTML = photoStripHtml(day);
@@ -4480,7 +4662,8 @@ function eventSheet(ev) {
     isNew ? "Ajouter" : "Modifier",
     `<div class="evf" data-evform data-new="${isNew ? 1 : ""}">
        <div class="ev-tiles">${kinds.map(([k, ic, label, c]) => `<label class="ev-tile" style="--c:${pop(c)}"><input type="radio" name="kind" value="${k}" ${(ev.kind ?? "rdv") === k ? "checked" : ""} /><span><i>${ic}</i>${label}</span></label>`).join("")}</div>
-       <input class="ev-title" name="title" value="${esc(ev.title)}" required ${isNew ? "autofocus" : ""} placeholder="Quoi ?" aria-label="Titre" />
+       <input class="ev-title" name="title" value="${esc(ev.title)}" required ${isNew && N.tab !== "agenda" ? "autofocus" : ""} placeholder="Quoi ?" aria-label="Titre" />
+       ${isNew && N.tab === "agenda" ? `<label class="ev-photos">📷 Ajouter des photos au ${esc(fmtLong(ev.date))}<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${ev.date}" data-close="1" hidden /></label>` : ""}
        <div class="ev-when">
          <p class="ev-lbl">Quand</p>
          <div class="ev-chips">${days.map((d) => chip("dateq", d, dayChipLabel(d), d === ev.date)).join("")}${chip("dateq", "other", "📅 Autre")}</div>
@@ -5434,7 +5617,7 @@ $app.addEventListener("click", (e) => {
          ${uiRows([uiRow("day", "Le jour", `<input type="date" name="day" value="${addDays(today(), -1)}" max="${today()}" aria-label="Jour des photos" />`)])}
          <label class="evc"><input type="checkbox" name="own" /><span>📷 Garder la date de chaque photo (quand le téléphone la connaît)</span></label>
          <label class="btn wide">🖼 Choisir les photos<input type="file" accept="image/*" multiple data-act="datedpick" hidden /></label>`,
-        { sync: (form) => uiSum(form, "day", form.own.checked ? "date de chaque photo" : fmtLong(form.day.value || today()).replace(/^\S+ /, "")) },
+        { sync: (form) => uiSum(form, "day", form.own.checked ? "date de chaque photo" : calLabel(form.day.value || today()).replace(/^\S+ /, "")) },
       );
     case "gifttab":
       lsSet("bujo-poche-gifttab", id);
