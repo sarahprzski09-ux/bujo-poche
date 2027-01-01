@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v80";
+const APP_VERSION = "bujo-poche-v81";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -2888,7 +2888,7 @@ async function fileToJpeg(file, max = 1280, q = 0.82) {
 /** Photos en cours de préparation, par jour : des cases qui scintillent en attendant. */
 const PH_PENDING = new Map();
 const phWait = (d) => Array.from({ length: PH_PENDING.get(d) || 0 }, () => `<span class="ph-wait" aria-label="Image en cours d’ajout"></span>`).join("");
-async function addDayPhotos(files, day) {
+async function addDayPhotos(files, day, { own = false } = {}) {
   const list = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
   if (!list.length) return;
   const d = day == null ? today() : day;
@@ -2898,7 +2898,9 @@ async function addDayPhotos(files, day) {
   let n = 0;
   for (const f of list) {
     try {
-      put("photos", { id: uid(), date: d, src: await fileToJpeg(f), createdAt: Date.now() });
+      // « Date de chaque photo » : celle du fichier (souvent le jour de la prise de vue), jamais dans le futur.
+      const fd = own && f.lastModified ? isoOf(new Date(f.lastModified)) : d;
+      put("photos", { id: uid(), date: fd > today() ? today() : fd, src: await fileToJpeg(f), createdAt: Date.now() });
       n++;
     } catch {
       // image illisible : ignorée
@@ -2944,7 +2946,7 @@ function allImages() {
     const d = it.doneAt || it.checkedAt || isoOf(new Date(it.createdAt || Date.now()));
     out.push({ k: "l" + it.id, src: l.kind === "gallery" && !l.gift ? "affiche" : "liste", url: phUrl(it.image), date: d, act: "imgopen", id: "l:" + it.id, label: `${itemLabel(it.text)} · ${l.name}` });
   }
-  return out.filter((x) => x.url).sort((a, b) => b.date.localeCompare(a.date));
+  return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 const IMG_FILTERS = [
   ["", "Tout"],
@@ -2955,7 +2957,7 @@ const IMG_FILTERS = [
   ["fav", "⭐ Favorites"],
 ];
 const imgKeep = (f) => (x) => (f === "fav" ? x.fav : f ? x.src === f : x.src !== "affiche");
-const imgCell = (x) => `<button type="button" class="phc" data-act="${x.act}" data-id="${esc(x.id)}"><img src="${x.url}" alt="${esc(x.label)}" loading="lazy" />${x.src === "mood" ? "<b>🎨</b>" : x.src !== "jour" ? "<b>📚</b>" : x.fav ? "<b>⭐</b>" : ""}</button>`;
+const imgCell = (x) => `<button type="button" class="phc" data-act="${x.act}" data-id="${esc(x.id)}">${x.url ? `<img src="${x.url}" alt="${esc(x.label)}" loading="lazy" />` : `<span class="ph-wait" style="width:100%;height:100%" aria-label="Image en cours de chargement"></span>`}${x.src === "mood" ? "<b>🎨</b>" : x.src !== "jour" ? "<b>📚</b>" : x.fav ? "<b>⭐</b>" : ""}</button>`;
 const monthName = (mm) => {
   const n = MONTHS[Number(mm.slice(5)) - 1];
   return `${n.charAt(0).toUpperCase()}${n.slice(1)} ${mm.slice(0, 4)}`;
@@ -2984,10 +2986,10 @@ function photosHtml() {
   }
   const mosaic = (xs) => {
     const pick = [...xs.filter((x) => x.fav), ...xs.filter((x) => !x.fav)].slice(0, 5);
-    return `<div class="im-mosaic n${pick.length}">${pick.map((x) => `<i><img src="${x.url}" alt="" loading="lazy" /></i>`).join("")}</div>`;
+    return `<div class="im-mosaic n${pick.length}">${pick.map((x) => `<i>${x.url ? `<img src="${x.url}" alt="" loading="lazy" />` : ""}</i>`).join("")}</div>`;
   };
   return `${chips}
-    <label class="ph-free-add">📌 Ajouter des images sans jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="" hidden /></label>
+    <div class="ph-adds"><button class="ph-free-add" data-act="datedphotos">📅 Ajouter des photos d’un autre jour</button><label class="ph-free-add">📌 Sans jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="" hidden /></label></div>
     ${free.length ? `<section class="phm"><h3 style="text-transform:none">📌 Sans jour <small>${free.length}</small></h3><div class="phg">${free.map(imgCell).join("")}</div></section>` : ""}
     ${[...months.entries()].map(([mm, xs]) => `<button class="im-month" data-act="immonth" data-id="${mm}"><span class="im-mt"><b>${monthName(mm)}</b><small>${xs.length} image${xs.length > 1 ? "s" : ""} ›</small></span>${mosaic(xs)}</button>`).join("") || (free.length ? "" : `<p class="empty">Pas encore d’image. Ajoute-en avec 📷 sous ta page du jour.</p>`)}`;
 }
@@ -3115,22 +3117,41 @@ function giftHtml() {
   const t = today();
   const photos = coll("photos").filter((p) => p.date && p.date < t && !p.noGift);
   const pages = coll("journal").filter((j) => j.date < t && j.text?.trim());
-  const days = [...new Set([...photos.map((p) => p.date), ...pages.map((j) => j.date)])].sort();
-  if (!days.length) return "";
+  if (!photos.length && !pages.length) return "";
   const yearAgo = `${Number(t.slice(0, 4)) - 1}${t.slice(4)}`;
   const seed = [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const d = days.includes(yearAgo) ? yearAgo : days[seed % days.length];
-  const ph = photos.filter((p) => p.date === d);
-  const pic = ph.length ? ph[(seed >>> 3) % ph.length] : null;
-  const page = pages.find((j) => j.date === d);
+  const pick = (days, k) => (days.includes(yearAgo) ? yearAgo : days.length ? days[(seed >>> k) % days.length] : null);
+  // Onglet photo : une image d'un autre jour. Onglet page : une page du journal, avec la photo de ce jour au premier plan.
+  const photoDays = [...new Set(photos.map((p) => p.date))].sort();
+  const pd = pick(photoDays, 0);
+  const dayPics = photos.filter((p) => p.date === pd);
+  const pic = dayPics.length ? dayPics[(seed >>> 3) % dayPics.length] : null;
+  const pageDays = [...new Set(pages.map((j) => j.date))].sort();
+  const withPic = pageDays.filter((d) => photos.some((p) => p.date === d));
+  const gd = pick(withPic.length ? withPic : pageDays, 2);
+  const page = gd ? pages.find((j) => j.date === gd) : null;
+  const pagePics = photos.filter((p) => p.date === gd);
+  const pagePic = pagePics.length ? pagePics[(seed >>> 5) % pagePics.length] : null;
   const opened = lsGet("bujo-poche-gift") === t;
-  const label = d === yearAgo ? "Il y a un an" : "Un souvenir";
+  const label = pd === yearAgo || gd === yearAgo ? "Il y a un an" : "Un souvenir";
   if (!opened) return `<button class="gift-box" data-act="opengift"><span class="gift-ic">🎁</span><span><b>${label}</b><small>Un souvenir t’attend · touche pour ouvrir</small></span></button>`;
-  const u = pic ? phUrl(pic.src) : "";
-  return `<button class="gift-open ${u ? "pic" : ""}" data-act="${pic ? "photo" : "phpage"}" data-id="${pic ? pic.id : d}" ${u ? `style="background-image:linear-gradient(180deg,transparent 40%,rgba(0,0,0,.6)),url(${u})"` : ""}>
-      <span class="gift-lab">🎁 ${label}</span>
-      <span class="gift-bot"><b>${esc(pic?.caption || (page ? page.text.replace(/<[^>]+>|[*#=_]/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) : ""))}</b><small>${esc(fmtLong(d))}</small></span>
-    </button>`;
+  const tab = pic && page ? lsGet("bujo-poche-gifttab") || "photo" : pic ? "photo" : "page";
+  const tabs = pic && page ? `<div class="gift-tabs"><button class="${tab === "photo" ? "on" : ""}" data-act="gifttab" data-id="photo">🖼 Photo</button><button class="${tab === "page" ? "on" : ""}" data-act="gifttab" data-id="page">📖 Page</button></div>` : "";
+  const clean = (x) => x.replace(/<[^>]+>|[*#=_]/g, " ").replace(/\s+/g, " ").trim();
+  if (tab === "photo" && pic) {
+    const u = phUrl(pic.src);
+    return `<div class="gift-wrap">${tabs}<button class="gift-open ${u ? "pic" : ""}" data-act="photo" data-id="${pic.id}" ${u ? `style="background-image:linear-gradient(180deg,transparent 40%,rgba(0,0,0,.6)),url(${u})"` : ""}>
+      <span class="gift-lab">🎁 ${pd === yearAgo ? "Il y a un an" : "Un souvenir"}</span>
+      <span class="gift-bot"><b>${esc(pic.caption || "")}</b><small>${esc(fmtLong(pd))}</small></span>
+    </button></div>`;
+  }
+  const pu = pagePic ? phUrl(pagePic.src) : "";
+  return `<div class="gift-wrap">${tabs}<button class="gift-page" data-act="phpage" data-id="${gd}">
+      ${pu ? `<img class="gift-polaroid" src="${pu}" alt="" />` : ""}
+      <span class="gift-lab">📖 ${gd === yearAgo ? "Il y a un an" : "Une page de ton journal"}</span>
+      <span class="gift-txt">${esc(clean(page.text).slice(0, 180))}</span>
+      <small>${esc(fmtLong(gd))} · lire la page ›</small>
+    </button></div>`;
 }
 async function photoToBoard(p, file) {
   // Lu en data URL (la page n'autorise que « data: » pour les images).
@@ -4381,6 +4402,15 @@ $sheet.addEventListener("change", (e) => {
   if (sheetSync && e.target.closest?.("form")) sheetSync(e.target.closest("form"), e.target);
 });
 $sheet.addEventListener("change", (e) => {
+  if (e.target.dataset?.act !== "datedpick") return;
+  const form = e.target.closest("form");
+  const day = form.day.value && form.day.value <= today() ? form.day.value : today();
+  void addDayPhotos(e.target.files, day, { own: form.own.checked });
+  e.target.value = "";
+  sheetPushed = false;
+  closeSheet(true);
+});
+$sheet.addEventListener("change", (e) => {
   if (e.target.dataset?.act !== "dayphotos") return;
   const day = e.target.dataset.day;
   void addDayPhotos(e.target.files, day).then(() => {
@@ -5389,6 +5419,18 @@ $app.addEventListener("click", (e) => {
     }
     case "newsok":
       lsSet("bujo-poche-news", NEWS_ID);
+      return render();
+    case "datedphotos":
+      return openSheet(
+        "Photos d’un autre jour",
+        `<p class="fine">Pour tes rétrospectives et les souvenirs de l’accueil.</p>
+         ${uiRows([uiRow("day", "Le jour", `<input type="date" name="day" value="${addDays(today(), -1)}" max="${today()}" aria-label="Jour des photos" />`)])}
+         <label class="evc"><input type="checkbox" name="own" /><span>📷 Garder la date de chaque photo (quand le téléphone la connaît)</span></label>
+         <label class="btn wide">🖼 Choisir les photos<input type="file" accept="image/*" multiple data-act="datedpick" hidden /></label>`,
+        { sync: (form) => uiSum(form, "day", form.own.checked ? "date de chaque photo" : fmtLong(form.day.value || today()).replace(/^\S+ /, "")) },
+      );
+    case "gifttab":
+      lsSet("bujo-poche-gifttab", id);
       return render();
     case "opengift":
       lsSet("bujo-poche-gift", today());
