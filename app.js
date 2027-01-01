@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v81";
+const APP_VERSION = "bujo-poche-v82";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -2974,6 +2974,13 @@ function photosHtml() {
     const n = every.filter(imgKeep(k)).length;
     return n || !k ? `<button class="chip ${f === k ? "on" : ""}" data-act="imsrc" data-id="${k}">${l} · ${n}</button>` : "";
   }).join("")}</div>`;
+  // Le dossier « Sans jour » : ouvert comme un mois.
+  if (N.immonth === "free") {
+    return `${chips}
+      <div class="im-mhead"><button class="link" data-act="immonth" data-id="">‹ Tous les mois</button><b>📌 Sans jour</b></div>
+      ${free.length ? `<div class="phg">${free.map(imgCell).join("")}</div>` : `<p class="empty">Aucune image sans jour.</p>`}
+      <label class="ph-free-add" style="margin-top:14px">📌 Ajouter des images sans jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="" hidden /></label>`;
+  }
   const m = N.immonth && months.has(N.immonth) ? N.immonth : null;
   if (m) {
     const days = new Map();
@@ -2990,7 +2997,7 @@ function photosHtml() {
   };
   return `${chips}
     <div class="ph-adds"><button class="ph-free-add" data-act="datedphotos">📅 Ajouter des photos d’un autre jour</button><label class="ph-free-add">📌 Sans jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="" hidden /></label></div>
-    ${free.length ? `<section class="phm"><h3 style="text-transform:none">📌 Sans jour <small>${free.length}</small></h3><div class="phg">${free.map(imgCell).join("")}</div></section>` : ""}
+    ${free.length ? `<button class="im-month im-free" data-act="immonth" data-id="free"><span class="im-mt"><b>📌 Sans jour</b><small>${free.length} image${free.length > 1 ? "s" : ""} ›</small></span>${mosaic(free)}</button>` : ""}
     ${[...months.entries()].map(([mm, xs]) => `<button class="im-month" data-act="immonth" data-id="${mm}"><span class="im-mt"><b>${monthName(mm)}</b><small>${xs.length} image${xs.length > 1 ? "s" : ""} ›</small></span>${mosaic(xs)}</button>`).join("") || (free.length ? "" : `<p class="empty">Pas encore d’image. Ajoute-en avec 📷 sous ta page du jour.</p>`)}`;
 }
 /** Une image d'un moodboard ou d'une liste, en grand, avec un bouton pour y aller. */

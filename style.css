@@ -1543,3 +1543,4 @@ html[data-style="galerie"] .block h2 { font-family: "Bujo Instrument", Georgia, 
 .gift-page small { color: #8a6a5a; font-size: 12px; }
 .gift-polaroid { position: absolute; right: 12px; top: -12px; width: 98px; height: 112px; object-fit: cover; padding: 6px 6px 20px; background: #fff; border-radius: 3px; box-shadow: 0 14px 26px -12px rgba(0, 0, 0, .5); transform: rotate(5deg); }
 .gift-page .gift-lab { position: static; inset: auto; background: none; padding: 0; backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: none; }
+.im-free { background: color-mix(in srgb, var(--pop2) 30%, var(--surface)); }
