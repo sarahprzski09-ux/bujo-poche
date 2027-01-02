@@ -1742,3 +1742,15 @@ html[data-style="chaud"] .hc-title h2 { font-size: 22px; }
 .jb-pick .cal-btn { width: auto; min-height: 36px; padding: 0 12px; gap: 6px; background: none; color: var(--accent); font-size: 13.5px; font-weight: 700; }
 .jb-pick .cal-btn b, .jb-pick .cal-btn i { display: none; }
 .jb-pick .cal-btn::after { content: "un autre jour"; }
+/* Accueil : plus d'air dans la carte photo */
+.hp-hero { height: 440px; }
+.hp-hero.empty .hp-ask { padding-top: 46px; }
+.hp-over { padding: 18px 16px 16px; }
+.hp-headrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.hp-headrow .hp-head { width: auto; }
+.hp-headrow .hp-memes { margin: 0; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .16); }
+.hp-over .hj-moods { margin: 0 0 12px; }
+.jp-inday { margin: 4px 0 16px; }
+.jp-inday-h { display: flex; align-items: baseline; justify-content: space-between; margin: 6px 2px 10px; }
+.jp-inday-h h2 { margin: 0; font-size: 20px; }
+.jp-inday .jp-text { min-height: 72px; font-size: 17px; }

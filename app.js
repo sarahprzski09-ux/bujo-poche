@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v89";
+const APP_VERSION = "bujo-poche-v92";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -93,7 +93,9 @@ const MOOD_WORDS = ["pas terrible", "bof", "moyen", "plutôt bien", "super"];
 /** Mes mèmes : des images à moi, rangées par humeur (photos sans jour avec « meme » = l'humeur). */
 const memesOf = (m) => coll("photos").filter((p) => p.meme === m).sort((a, b) => a.createdAt - b.createdAt);
 const hasMemes = () => coll("photos").some((p) => p.meme);
-/** Le mème montré pour une humeur un jour donné : celui choisi ce jour-là, sinon un de la série (le même toute la journée). */
+/** Tiré au hasard à chaque ouverture de l'appli : les mèmes d'une même humeur s'alternent. */
+const MEME_SEED = (Math.random() * 1e9) | 0;
+/** Le mème montré pour une humeur : celui choisi ce jour-là, sinon un de la série au hasard (stable tant que l'appli reste ouverte). */
 function memeFor(m, day, entry) {
   const xs = memesOf(m);
   if (!xs.length) return null;
@@ -101,8 +103,12 @@ function memeFor(m, day, entry) {
     const chosen = xs.find((p) => p.id === entry.meme);
     if (chosen) return chosen;
   }
-  const seed = [...`${day}${m}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-  return xs[seed % xs.length];
+  // Mélange bien les bits (sinon les humeurs s'alternent toujours dans le même ordre).
+  let h = ([...day].reduce((x, c) => (x * 31 + c.charCodeAt(0)) >>> 0, MEME_SEED) ^ Math.imul(m, 2654435761)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return xs[h % xs.length];
 }
 /** Les boutons d'humeur : mes mèmes quand j'en ai, sinon les smileys. */
 function moodButtons(day, entry, cls = "") {
@@ -112,7 +118,7 @@ function moodButtons(day, entry, cls = "") {
     const u = mm ? phUrl(mm.src) : "";
     const on = entry?.mood === m ? "on" : "";
     return mm
-      ? `<button class="meme ${on} ${cls}" data-act="mood" data-id="${m}" data-day="${day}" data-meme="${mm.id}" aria-label="Humeur : ${MOOD_WORDS[i]}">${u ? `<img src="${u}" alt="" />` : ""}<span>${em}</span></button>`
+      ? `<button class="meme ${on} ${cls}" data-act="mood" data-id="${m}" data-day="${day}" data-meme="${mm.id}" aria-label="Humeur : ${MOOD_WORDS[i]}">${u ? `<img src="${u}" alt="" />` : ""}</button>`
       : `<button class="${on} ${cls}" data-act="mood" data-id="${m}" data-day="${day}" aria-label="Humeur : ${MOOD_WORDS[i]}">${em}</button>`;
   }).join("");
 }
@@ -2501,9 +2507,8 @@ function viewPlus() {
           ? `<span class="hp-photo"><span class="ph-wait"></span></span>`
           : `<label class="hp-photo hp-ask"><span><b>📷</b>Ajoute ta photo du jour</span><input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label>`}
       <div class="hp-over">
-        <button class="hj-head hp-head" data-act="more" data-id="journal-page"><b>${mine?.text?.trim() ? "Ma page du jour" : "Comment ça va&nbsp;?"}</b><small>${mine?.text?.trim() ? "ouvrir ma page ›" : "une ligne suffit"}</small></button>
+        <div class="hp-headrow"><button class="hj-head hp-head" data-act="more" data-id="journal-page"><b>${mine?.text?.trim() ? "Ma page du jour" : "Comment ça va&nbsp;?"}</b></button><button class="hp-memes" data-act="memes">${hasMemes() ? "✎ mes mèmes" : "✨ mes mèmes"}</button></div>
         <div class="hj-moods ${hasMemes() ? "memes" : ""}">${moodButtons(t, mine)}</div>
-        <button class="hp-memes" data-act="memes">${hasMemes() ? "✎ mes mèmes" : "✨ mettre mes mèmes à la place des smileys"}</button>
         <textarea class="hm-jtext hj-text" data-k="home-journal" rows="2" placeholder="Une ligne sur ta journée…">${esc(mine?.text ?? "")}</textarea>
       </div>
     </section>${mosaic}`;
@@ -2878,6 +2883,7 @@ function viewJournal() {
     };
   }
   const d = N.jday;
+  const pageD = coll("journal").filter((j) => j.date === d).sort((x, y) => y.createdAt - x.createdAt)[0];
   const logs = coll("dayLogs").filter((l) => l.date === d).sort((a, b) => a.createdAt - b.createdAt);
   const total = logs.reduce((s, l) => s + (l.minutes || 0), 0);
   const rest = logs.filter((l) => l.tag === "repos").reduce((s, l) => s + (l.minutes || 0), 0);
@@ -2901,6 +2907,11 @@ function viewJournal() {
     head: seg,
     body: `
       <div class="daynav"><button data-act="jday" data-id="-1" aria-label="Jour précédent">‹</button><span><b>${esc(fmtDay(d))}</b>${d !== today() ? `<button class="link" data-act="jday" data-id="0">aujourd’hui</button>` : ""}</span><button data-act="jday" data-id="1" aria-label="Jour suivant">›</button></div>
+      <section class="jp-inday">
+        <div class="jp-inday-h"><h2>📖 Ma page</h2><button class="link" data-act="jdate" data-id="${d}">voir la page ›</button></div>
+        <div class="hj-moods jp-moods ${hasMemes() ? "memes" : ""}">${moodButtons(d, pageD)}</div>
+        <button class="jd-text jp-text" data-act="journal-day" data-id="${d}">${pageD?.text?.trim() ? richHtml(pageD.text) : `<span class="jd-ph">${d === today() ? "Comment ça va aujourd’hui ?" : "Ce que je veux garder de ce jour…"} Touche ici pour écrire…</span>`}</button>
+      </section>
       <section class="block c4">
         <h2>${total ? `${fmtMin(total)} notées` : "Rien de noté"}${rest ? ` <small>dont ${fmtMin(rest)} de repos ☁️</small>` : ""}</h2>
         <ul class="rows">${
