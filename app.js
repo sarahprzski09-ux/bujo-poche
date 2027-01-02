@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v86";
+const APP_VERSION = "bujo-poche-v87";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -239,6 +239,7 @@ window.addEventListener("popstate", (e) => {
 // ---------- Icônes ----------
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICONS = {
+  images: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="9.5" r="1.6"/><path d="M20.5 15.5l-5-5-8.5 9"/>'),
   jour: svg('<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'),
   agenda: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   listes: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>'),
@@ -374,13 +375,52 @@ const menuRow = (x, i) =>
   x.off
     ? `<div class="mn-row off"><span class="mn-ic">${ICONS[x.k] ?? ""}</span><span class="grow">${esc(x.label)}</span><small>sur l’ordinateur</small></div>`
     : `<button type="button" class="mn-row" data-act2="mgo" data-i="${i}"><span class="mn-ic">${x.icon ?? ICONS[x.k] ?? ""}</span><span class="grow">${esc(x.label)}${x.kind && x.kind !== "Rubrique" ? `<small class="mn-kind">${esc(x.kind)}</small>` : ""}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}<span class="chev">›</span></button>`;
+/** Le menu en mosaïque : une tuile par rubrique, avec sa teinte, son icône et un aperçu (photos, affiches). */
+const MN_TINT = { journal: 1, images: 2, agenda: 3, listes: 4, ecrans: 5, jour: 6, cycle: 3, projets: 1, appart: 4, mois: 2 };
+function menuMosaic() {
+  const at = (k) => MENU.findIndex((x) => x.k === k);
+  const all = allPhotos();
+  const lastPage = coll("journal").filter((j) => j.text?.trim()).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const pagePic = (lastPage && all.find((p) => p.date === lastPage.date)) || all[0];
+  const pic = (p) => (p ? phUrl(p.src) : "");
+  const posters = coll("screen").filter((x) => x.poster).sort((a, b) => String(b.lastWatchedAt ?? b.updatedAt ?? "").localeCompare(String(a.lastWatchedAt ?? a.updatedAt ?? ""))).slice(0, 3).map((x) => phUrl(x.poster)).filter(Boolean);
+  const x = (k) => MENU[at(k)];
+  const tile = (k, { label, sub, cls = "", img = "", extra = "" } = {}) => {
+    const i = at(k);
+    if (i < 0) return "";
+    const n = MN_TINT[k] ?? 5;
+    return `<button type="button" class="mn-tile ${cls} ${img ? "pic" : ""}" data-act2="mgo" data-i="${i}" style="--c:var(--pop${n});--d:var(--deep${n}, var(--ink))">
+      ${img ? `<img class="mn-bg" src="${img}" alt="" loading="lazy" />` : ""}
+      <span class="mn-tic">${ICONS[k] ?? ""}</span>${extra}
+      <span class="mn-tx"><b>${esc(label ?? x(k).label)}</b><small>${esc(sub ?? x(k).sub ?? "")}</small></span></button>`;
+  };
+  const photosN = all.length;
+  const pagesM = coll("journal").filter((j) => j.date.startsWith(today().slice(0, 7)) && j.text?.trim()).length;
+  return `<div class="mn-mosaic">
+      <p class="mn-lab">Mes souvenirs</p>
+      <div class="mn-grid">
+        ${tile("journal", { label: "Journal", sub: pagesM ? `${pagesM} page${pagesM > 1 ? "s" : ""} ce mois` : "ma journée, mes pages", cls: "wide tall", img: pic(pagePic) })}
+        ${tile("images", { label: "Mes images", sub: `${photosN} photo${photosN > 1 ? "s" : ""}`, img: pic(all[1] ?? all[0]) })}
+        ${tile("mois", { label: "Mon mois", sub: "récap et année" })}
+        ${tile("ecrans", { label: "Séries & films", cls: "wide dark", extra: posters.length ? `<span class="mn-posters">${posters.map((u) => `<img src="${u}" alt="" loading="lazy" />`).join("")}</span>` : "" })}
+      </div>
+      <p class="mn-lab">Mon quotidien</p>
+      <div class="mn-grid">${tile("agenda")}${tile("jour")}${tile("listes")}${tile("cycle")}</div>
+      <p class="mn-lab">Mes projets</p>
+      <div class="mn-grid">${tile("projets", { label: "Projets" })}${tile("appart")}</div>
+      <p class="mn-pc">Sur l’ordinateur : ${MENU.filter((m) => m.off).map((m) => esc(m.label)).join(" · ")}</p>
+      <div class="mn-foot">${tile("reglages", { cls: "chip", sub: "" })}${tile("accueil", { cls: "chip", sub: "" })}</div>
+    </div>`;
+}
 function menuSheet() {
   MENU = menuSections();
+  MENU.splice(MENU.findIndex((x) => x.k === "mois") + 1, 0, { k: "images", label: "Mes images", sub: "", nav: { tab: "plus", more: "journal", jtab: "images", project: null } });
   openSheet(
-    "Menu",
+    "Tout Bujo",
     `<input class="mn-q" data-menuq type="search" placeholder="🔍 Chercher ou faire quelque chose…" enterkeyhint="search" />
-     <div class="mn-list" id="mn-list">${MENU.map(menuRow).join("")}</div>`,
+     <div class="mn-list" id="mn-list">${menuMosaic()}</div>`,
   );
+  $sheet.querySelector(".sheet")?.classList.add("mn-sheet");
 }
 function menuSearch(q) {
   const box = $sheet.querySelector("#mn-list");
@@ -388,7 +428,8 @@ function menuSearch(q) {
   const f = fold(q.trim());
   if (!f) {
     MENU = menuSections();
-    return void (box.innerHTML = MENU.map(menuRow).join(""));
+    MENU.splice(MENU.findIndex((x) => x.k === "mois") + 1, 0, { k: "images", label: "Mes images", sub: "", nav: { tab: "plus", more: "journal", jtab: "images", project: null } });
+    return void (box.innerHTML = menuMosaic());
   }
   const words = f.split(/\s+/);
   MENU = menuIndex()
@@ -427,6 +468,12 @@ function menuGo(i) {
 const LOOK_KEY = "bujo-poche-look";
 let LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1, ...lsGet(LOOK_KEY) };
 // Nouvelle apparence (tons chauds) : une fois, à la place de l'ancienne ; les autres styles restent au choix dans Apparence.
+// Les raccourcis de l'accueil passent dans le menu en mosaïque (une fois ; « Organiser » peut les remettre).
+if (!LOOK.homeV2) {
+  if (LOOK.home?.hidden && !LOOK.home.hidden.includes("raccourcis")) LOOK.home = { ...LOOK.home, hidden: [...LOOK.home.hidden, "raccourcis"] };
+  LOOK.homeV2 = 1;
+  lsSet(LOOK_KEY, LOOK);
+}
 if (!LOOK.v3) {
   LOOK = { ...LOOK, style: "chaud", amb: undefined, title: "", script: "", text: "", v3: 1 };
   lsSet(LOOK_KEY, LOOK);
@@ -2457,7 +2504,7 @@ function homeLayout() {
   const keys = HOME_BLOCKS.map(([k]) => k);
   const saved = LOOK.home ?? {};
   const order = [...(saved.order ?? []).filter((k) => keys.includes(k)), ...keys.filter((k) => !(saved.order ?? []).includes(k))];
-  return { order, hidden: saved.hidden ?? ["afaire"] };
+  return { order, hidden: saved.hidden ?? ["afaire", "raccourcis"] };
 }
 function homeOrgSheet() {
   const L = homeLayout();
