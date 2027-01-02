@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v92";
+const APP_VERSION = "bujo-poche-v93";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -297,6 +297,8 @@ window.addEventListener("popstate", (e) => {
 // ---------- Icônes ----------
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICONS = {
+  vulu: svg('<rect x="3.5" y="5" width="17" height="12" rx="2.5"/><path d="M8 21h8M12 17v4"/>'),
+  musique: svg('<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
   images: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="9.5" r="1.6"/><path d="M20.5 15.5l-5-5-8.5 9"/>'),
   jour: svg('<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>'),
   agenda: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
@@ -434,7 +436,12 @@ const menuRow = (x, i) =>
     ? `<div class="mn-row off"><span class="mn-ic">${ICONS[x.k] ?? ""}</span><span class="grow">${esc(x.label)}</span><small>sur l’ordinateur</small></div>`
     : `<button type="button" class="mn-row" data-act2="mgo" data-i="${i}"><span class="mn-ic">${x.icon ?? ICONS[x.k] ?? ""}</span><span class="grow">${esc(x.label)}${x.kind && x.kind !== "Rubrique" ? `<small class="mn-kind">${esc(x.kind)}</small>` : ""}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}<span class="chev">›</span></button>`;
 /** Le menu en mosaïque : une tuile par rubrique, avec sa teinte, son icône et un aperçu (photos, affiches). */
-const MN_TINT = { journal: 1, images: 2, agenda: 3, listes: 4, ecrans: 5, jour: 6, cycle: 3, projets: 1, appart: 4, mois: 2 };
+const MN_TINT = { journal: 1, images: 2, agenda: 3, listes: 4, ecrans: 5, jour: 6, cycle: 3, projets: 1, appart: 4, mois: 2, musique: 6, vulu: 5 };
+const MN_EXTRA = () => [
+  { k: "images", label: "Mes images", sub: "", nav: { tab: "plus", more: "journal", jtab: "images", project: null } },
+  { k: "vulu", label: "Vu & lu", sub: "", nav: { tab: "plus", more: "vulu", project: null } },
+  { k: "musique", label: "Musique", sub: "", nav: { tab: "plus", more: "musique", project: null } },
+];
 function menuMosaic() {
   const at = (k) => MENU.findIndex((x) => x.k === k);
   const all = allPhotos();
@@ -453,17 +460,23 @@ function menuMosaic() {
       <span class="mn-tx"><b>${esc(label ?? x(k).label)}</b><small>${esc(sub ?? x(k).sub ?? "")}</small></span></button>`;
   };
   const photosN = all.length;
+  const songsAll = coll("journal").filter((j) => j.song?.title).sort((a, b) => b.date.localeCompare(a.date));
+  const songsN = songsAll.length;
+  const lastSong = songsAll[0]?.song;
+  const wall = seenWall();
+  const seenM = wall.filter((g) => g.month === today().slice(0, 7)).length;
+  const wallPics = [...wall.filter((g) => g.img).map((g) => g.img), ...posters].filter((u, i, a) => a.indexOf(u) === i).slice(0, 3);
   const pagesM = coll("journal").filter((j) => j.date.startsWith(today().slice(0, 7)) && j.text?.trim()).length;
   return `<div class="mn-mosaic">
       <p class="mn-lab">Mes souvenirs</p>
       <div class="mn-grid">
         ${tile("journal", { label: "Journal", sub: pagesM ? `${pagesM} page${pagesM > 1 ? "s" : ""} ce mois` : "ma journée, mes pages", cls: "wide tall", img: pic(pagePic) })}
         ${tile("images", { label: "Mes images", sub: `${photosN} photo${photosN > 1 ? "s" : ""}`, img: pic(all[1] ?? all[0]) })}
-        ${tile("mois", { label: "Mon mois", sub: "récap et année" })}
-        ${tile("ecrans", { label: "Séries & films", cls: "wide dark", extra: posters.length ? `<span class="mn-posters">${posters.map((u) => `<img src="${u}" alt="" loading="lazy" />`).join("")}</span>` : "" })}
+        ${tile("musique", { label: "Musique", sub: songsN ? `${songsN} chanson${songsN > 1 ? "s" : ""} du jour` : "ma chanson du jour", img: lastSong?.cover || "" })}
+        ${tile("vulu", { label: "Vu & lu", sub: seenM ? `${seenM} ce mois-ci` : "mon mur d’affiches", cls: "wide dark", extra: wallPics.length ? `<span class="mn-posters">${wallPics.map((u) => `<img src="${u}" alt="" loading="lazy" />`).join("")}</span>` : "" })}
       </div>
       <p class="mn-lab">Mon quotidien</p>
-      <div class="mn-grid">${tile("agenda")}${tile("jour")}${tile("listes")}${tile("cycle")}</div>
+      <div class="mn-grid">${tile("agenda")}${tile("jour")}${tile("listes")}${tile("cycle")}${tile("ecrans", { label: "Séries & films", extra: "" })}${tile("mois", { label: "Mon mois", sub: "récap et année" })}</div>
       <p class="mn-lab">Mes projets</p>
       <div class="mn-grid">${tile("projets", { label: "Projets" })}${tile("appart")}</div>
       <p class="mn-pc">Sur l’ordinateur : ${MENU.filter((m) => m.off).map((m) => esc(m.label)).join(" · ")}</p>
@@ -472,7 +485,7 @@ function menuMosaic() {
 }
 function menuSheet() {
   MENU = menuSections();
-  MENU.splice(MENU.findIndex((x) => x.k === "mois") + 1, 0, { k: "images", label: "Mes images", sub: "", nav: { tab: "plus", more: "journal", jtab: "images", project: null } });
+  MENU.splice(MENU.findIndex((x) => x.k === "mois") + 1, 0, ...MN_EXTRA());
   openSheet(
     "Tout Bujo",
     `<input class="mn-q" data-menuq type="search" placeholder="🔍 Chercher ou faire quelque chose…" enterkeyhint="search" />
@@ -486,7 +499,7 @@ function menuSearch(q) {
   const f = fold(q.trim());
   if (!f) {
     MENU = menuSections();
-    MENU.splice(MENU.findIndex((x) => x.k === "mois") + 1, 0, { k: "images", label: "Mes images", sub: "", nav: { tab: "plus", more: "journal", jtab: "images", project: null } });
+    MENU.splice(MENU.findIndex((x) => x.k === "mois") + 1, 0, ...MN_EXTRA());
     return void (box.innerHTML = menuMosaic());
   }
   const words = f.split(/\s+/);
@@ -1518,6 +1531,245 @@ function seenOfDay(d) {
     ...checks.map((i) => ({ key: "c:" + i.id, icon: lists.get(i.listId).icon || "✅", title: itemLabel(i.text), sub: `coché · ${lists.get(i.listId).name}` })),
   ];
 }
+// ---------- Musique : la chanson du jour (un lien Tidal, Spotify, Deezer… ou le titre tapé) ----------
+const MUSIC_LINK = /https?:\/\/(?:\S+\.)?(?:tidal\.com|spotify\.com|deezer\.com|deezer\.page\.link|music\.apple\.com|music\.youtube\.com|soundcloud\.com)\/\S+/i;
+const songOf = (d) => coll("journal").filter((j) => j.date === d && j.song?.title).sort((a, b) => b.createdAt - a.createdAt)[0]?.song ?? null;
+/** Le titre, l'artiste et la pochette d'un lien de musique (page du morceau lue par le téléphone). */
+async function songFromLink(link) {
+  let url = link.trim();
+  const tid = /tidal\.com\/(?:browse\/)?(?:album\/\d+\/)?track\/(\d+)/i.exec(url);
+  if (tid) url = `https://tidal.com/browse/track/${tid[1]}`;
+  const get = async (u, json) => {
+    const r = await plug("CapacitorHttp").request({ url: u, method: "GET", headers: { Accept: json ? "application/json" : "text/html", "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36" }, responseType: "text" });
+    if (r.status >= 400) throw new Error(String(r.status));
+    return typeof r.data === "string" ? r.data : JSON.stringify(r.data);
+  };
+  let title = "", artist = "", cover = "";
+  try {
+    const html = await get(url);
+    const meta = (p) => (new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]+content=["']([^"']*)["']`, "i").exec(html) || new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${p}["']`, "i").exec(html) || [])[1] || "";
+    const un = (x) => x.replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "’").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+    title = un(meta("og:title") || (/<title>([^<]*)<\/title>/i.exec(html) || [])[1] || "");
+    const desc = un(meta("og:description") || meta("music:musician_description") || "");
+    cover = meta("og:image") || meta("twitter:image");
+    title = title.replace(/\s*[|–-]\s*(TIDAL|Spotify|Deezer|Apple Music|YouTube Music|SoundCloud)\s*$/i, "").replace(/\s+on\s+TIDAL$/i, "");
+    let m;
+    if ((m = /^(.+?)\s+(?:by|de|par)\s+(.+)$/i.exec(title))) (title = m[1]), (artist = m[2]);
+    else if ((m = /^(.+?)\s+[-–]\s+(.+)$/.exec(title))) (artist = m[1]), (title = m[2]);
+    if (!artist && desc) artist = (/^(?:Listen to .+? by |Écoute[rz]? .+? de )?([^·•|,.]+)/i.exec(desc) || [])[1]?.trim() || "";
+  } catch (e) {
+    console.error(e);
+  }
+  if (cover) {
+    try {
+      const raw = await nhttp(cover, { image: true });
+      cover = raw ? await shrinkImg(raw, 240) : "";
+    } catch {
+      cover = "";
+    }
+  }
+  return { title, artist, cover };
+}
+async function shrinkImg(src, max) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.naturalWidth * k);
+  c.height = Math.round(img.naturalHeight * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.82);
+}
+function songSheet(day = today(), link = "") {
+  const cur = songOf(day);
+  openSheet(
+    "🎵 Chanson du jour",
+    `<div class="song-prev"><span class="song-cover">${cur?.cover ? `<img src="${cur.cover}" alt="" />` : "🎵"}</span><span class="grow"><b data-song="t">${esc(cur?.title ?? "")}</b><small data-song="a">${esc(cur?.artist ?? "")}</small></span></div>
+     ${uiRows([uiRow("day", "Le jour", `<input type="date" name="day" value="${day}" max="${today()}" aria-label="Jour de la chanson" />`)])}
+     <label class="f"><span>Lien Tidal, Spotify, Deezer…</span><span class="song-link"><input name="link" value="${esc(link || cur?.link || "")}" inputmode="url" placeholder="Colle le lien du morceau" />${PASTE_BTN('input[name="link"]')}</span></label>
+     ${NATIVE_HTTP ? `<button type="button" class="btn wide soft" data-act2="songfetch">🔎 Trouver le titre et la pochette</button>` : ""}
+     ${fld("Titre", `<input name="title" value="${esc(cur?.title ?? "")}" placeholder="Pink + White" />`)}
+     ${fld("Artiste", `<input name="artist" value="${esc(cur?.artist ?? "")}" placeholder="Frank Ocean" />`)}
+     <input type="hidden" name="cover" value="${esc(cur?.cover ?? "")}" />
+     ${cur?.link ? `<a class="btn wide" href="${esc(cur.link)}" target="_blank" rel="noopener">▶ Écouter</a>` : ""}
+     ${cur ? `<button type="button" class="btn wide danger-soft" data-act2="songdel" data-id="${day}">Retirer la chanson de ce jour</button>` : ""}`,
+    {
+      submitLabel: "Garder la chanson",
+      sync: (form) => uiSum(form, "day", calLabel(form.day.value || today()).replace(/^\S+ /, "")),
+      submit: (f) => {
+        const title = (f.title || "").trim();
+        if (!title) return alert("Donne au moins le titre de la chanson."), false;
+        const d = f.day && f.day <= today() ? f.day : today();
+        const song = { title, artist: (f.artist || "").trim() || undefined, link: (f.link || "").trim() || undefined, cover: f.cover || undefined, at: Date.now() };
+        const e = coll("journal").filter((j) => j.date === d).sort((a, b) => b.createdAt - a.createdAt)[0];
+        if (e) patch("journal", e.id, { song });
+        else put("journal", { id: uid(), date: d, text: "", song, createdAt: Date.now() });
+        vibrate();
+        toast(`🎵 « ${title} » gardée pour le ${fmtShort(d)}`);
+      },
+    },
+  );
+  if (link && NATIVE_HTTP) setTimeout(() => $sheet.querySelector('[data-act2="songfetch"]')?.click(), 50);
+}
+async function songFetch(btn) {
+  const form = btn.closest("form");
+  const link = form.link.value.trim();
+  if (!/^https?:\/\//.test(link)) return toast("Colle d’abord le lien du morceau.");
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Je cherche…";
+  const r = await songFromLink(link);
+  btn.disabled = false;
+  btn.textContent = label;
+  if (!r.title) return toast("Je n’ai pas trouvé le titre : tape-le à la main.");
+  form.title.value = r.title;
+  form.artist.value = r.artist;
+  form.cover.value = r.cover;
+  form.querySelector('[data-song="t"]').textContent = r.title;
+  form.querySelector('[data-song="a"]').textContent = r.artist;
+  form.querySelector(".song-cover").innerHTML = r.cover ? `<img src="${r.cover}" alt="" />` : "🎵";
+}
+function songCard(d) {
+  const sg = songOf(d);
+  return sg
+    ? `<button class="song-card" data-act="song" data-id="${d}"><span class="song-cover">${sg.cover ? `<img src="${sg.cover}" alt="" />` : "🎵"}</span><span class="grow"><b>${esc(sg.title)}</b><small>${esc(sg.artist ?? "")}${sg.link && /tidal/i.test(sg.link) ? " · Tidal" : ""}</small></span><i aria-hidden="true">▶</i></button>`
+    : `<button class="song-card empty" data-act="song" data-id="${d}"><span class="song-cover">🎵</span><span class="grow"><b>Une chanson pour ${d === today() ? "aujourd’hui" : "ce jour"} ?</b><small>colle un lien Tidal ou tape le titre</small></span><i aria-hidden="true">＋</i></button>`;
+}
+function viewMusique() {
+  const songs = coll("journal").filter((j) => j.song?.title).sort((a, b) => b.date.localeCompare(a.date));
+  const months = [...new Set(songs.map((j) => j.date.slice(0, 7)))];
+  return {
+    back: true,
+    title: "Musique",
+    script: "mes chansons du jour",
+    body: `${songCard(today())}
+      ${months.map((mm) => `<div class="vl-mh"><h2>${MONTHS[Number(mm.slice(5)) - 1].replace(/^./, (c) => c.toUpperCase())} ${mm.slice(0, 4)}</h2><small>${songs.filter((j) => j.date.startsWith(mm)).length}</small></div>
+        <div class="mu-grid">${songs.filter((j) => j.date.startsWith(mm)).map((j) => `<button class="mu-tile" data-act="song" data-id="${j.date}">${j.song.cover ? `<img src="${j.song.cover}" alt="" loading="lazy" />` : `<span>🎵</span>`}<b>${esc(j.song.title)}</b><small>${esc(j.song.artist ?? "")} · ${Number(j.date.slice(8))} ${MONTHS_SHORT_FR[Number(j.date.slice(5, 7)) - 1]}</small></button>`).join("")}</div>`).join("") || `<p class="empty">Tes chansons du jour s’afficheront ici, avec leurs pochettes.</p>`}`,
+  };
+}
+
+// ---------- Vu & lu : le mur d'affiches, ma note, le bilan du mois ----------
+const NOTES = [["coeur", "♥", "Coup de cœur"], ["5", "★★★★★", "Génial"], ["4", "★★★★", "Très bien"], ["3", "★★★", "Bien"], ["2", "★★", "Moyen"], ["bof", "bof", "Bof"]];
+const noteLabel = (n) => NOTES.find(([k]) => k === n)?.[1] ?? "";
+const seenBase = (text) => String(text || "").split(" · ")[0].trim();
+/** Tout ce que j'ai vu ou lu, regroupé par mois et par titre (les épisodes d'une série comptent ensemble). */
+function seenWall() {
+  const lists = new Map(coll("lists").map((l) => [l.id, l]));
+  const out = new Map();
+  const add = (date, text, entry, type, img) => {
+    if (!date || !text) return;
+    const base = seenBase(text);
+    const k = `${date.slice(0, 7)}|${fold(base)}`;
+    const g = out.get(k) ?? { key: k, month: date.slice(0, 7), title: base, type, n: 0, eps: 0, last: "", img: "", note: "", noteText: "", entries: [] };
+    g.n++;
+    if (/ · S\d+/.test(text) || type === "serie") (g.type = "serie"), g.eps++;
+    if (date >= g.last) g.last = date;
+    if (!g.img && img) g.img = img;
+    if (entry.note && (!g.noteAt || date >= g.noteAt)) (g.note = entry.note), (g.noteText = entry.noteText || ""), (g.noteAt = date);
+    g.entries.push(entry);
+    out.set(k, g);
+  };
+  for (const i of coll("listItems")) {
+    const l = lists.get(i.listId);
+    if (!l || l.kind !== "gallery" || !i.doneAt || !isFinished(l, i.status)) continue;
+    const type = l.source === "film" || /film|cin/i.test(l.name) ? "film" : l.source === "livre" || /livre|lecture|bd|manga|roman/i.test(l.name) ? "livre" : l.source === "serie" ? "serie" : l.source === "video" ? "video" : "autre";
+    add(i.doneAt, itemLabel(i.text), { k: "i", id: i.id, date: i.doneAt, note: i.avis, noteText: i.avisText }, type, phUrl(i.image));
+  }
+  for (const lg of coll("dayLogs")) {
+    if (lg.tag !== SCREEN_TAG.key && lg.tag !== "lecture") continue;
+    const type = lg.tag === "lecture" ? "livre" : lg.kind === "movie" ? "film" : lg.kind === "video" ? "video" : / · S\d+/.test(lg.text || "") ? "serie" : "autre";
+    add(lg.date, lg.text, { k: "l", id: lg.id, date: lg.date, note: lg.avis, noteText: lg.avisText }, type, logPoster(lg.text));
+  }
+  return [...out.values()].sort((a, b) => b.last.localeCompare(a.last));
+}
+const TYPE_ICON = { film: "🎬", serie: "📺", livre: "📚", video: "▶️", autre: "✨" };
+function seenTile(g) {
+  return `<button class="vl-tile" data-act="vlnote" data-id="${esc(g.key)}" aria-label="${esc(g.title)}">
+    ${g.img ? `<img src="${g.img}" alt="" loading="lazy" />` : `<span class="vl-ph"><i>${TYPE_ICON[g.type] ?? "✨"}</i><b>${esc(g.title)}</b></span>`}
+    ${g.note ? `<em class="${g.note === "coeur" ? "heart" : ""}">${noteLabel(g.note)}</em>` : g.type === "serie" && g.eps > 1 ? `<em>${g.eps} ép.</em>` : ""}
+  </button>`;
+}
+function viewVuLu() {
+  const all = seenWall();
+  const t = today();
+  const m = t.slice(0, 7);
+  const cur = all.filter((g) => g.month === m);
+  const prevM = isoOf(new Date(Number(m.slice(0, 4)), Number(m.slice(5)) - 2, 1)).slice(0, 7);
+  // Bilan : ce mois-ci, ou le mois d'avant s'il ne s'est encore rien passé.
+  const bm = cur.length ? m : prevM;
+  const bx = all.filter((g) => g.month === bm);
+  const eps = bx.filter((g) => g.type === "serie").reduce((s, g) => s + Math.max(1, g.eps), 0);
+  const films = bx.filter((g) => g.type === "film").length;
+  const books = bx.filter((g) => g.type === "livre").length;
+  const heart = bx.find((g) => g.note === "coeur") ?? bx.find((g) => g.note === "5");
+  const months = [...new Set(all.map((g) => g.month))].slice(0, 12);
+  const mName = (mm) => `${MONTHS[Number(mm.slice(5)) - 1]}`.replace(/^./, (c) => c.toUpperCase()) + (mm.slice(0, 4) !== t.slice(0, 4) ? ` ${mm.slice(0, 4)}` : "");
+  return {
+    back: true,
+    title: "Vu & lu",
+    script: "mon mur d’affiches",
+    cls: "vl",
+    body: `
+      <section class="vl-add">
+        <label class="vl-q"><span aria-hidden="true">🔍</span><input data-vlq placeholder="Un titre vu ou lu aujourd’hui…" enterkeyhint="search" autocomplete="off" aria-label="Chercher un titre" /></label>
+        <div class="vl-res" id="vl-res"></div>
+        <button class="link" data-act="consumed">Plus de choix (autre jour, durée, nouvelle série…) ›</button>
+      </section>
+      ${bx.length ? `<section class="vl-bilan">
+        <p class="vl-bl">Ton mois ${MONTHS[Number(bm.slice(5)) - 1].match(/^[aeiouéèh]/i) ? "d’" : "de "}${MONTHS[Number(bm.slice(5)) - 1]}</p>
+        <div class="vl-stats"><div><b>${eps}</b><small>épisode${eps > 1 ? "s" : ""}</small></div><div><b>${films}</b><small>film${films > 1 ? "s" : ""}</small></div><div><b>${books}</b><small>livre${books > 1 ? "s" : ""}</small></div></div>
+        ${heart ? `<button class="vl-heart" data-act="vlnote" data-id="${esc(heart.key)}">${heart.img ? `<img src="${heart.img}" alt="" />` : `<span>${TYPE_ICON[heart.type]}</span>`}<span><small>${heart.note === "coeur" ? "Coup de cœur" : "Le mieux noté"}</small><b>${esc(heart.title)}</b></span></button>` : `<p class="vl-hint">Touche une affiche pour lui mettre une note ♥</p>`}
+      </section>` : ""}
+      ${months.map((mm) => { const xs = all.filter((g) => g.month === mm); return `<div class="vl-mh"><h2>${mName(mm)}</h2><small>${xs.length} titre${xs.length > 1 ? "s" : ""}</small></div><div class="vl-grid">${xs.map(seenTile).join("")}</div>`; }).join("") || `<p class="empty">Ce que tu verras ou liras s’affichera ici, en affiches.</p>`}`,
+  };
+}
+/** Recherche rapide : mes séries (épisode suivant), films et titres « à voir » de mes listes. */
+function vlSearch(q) {
+  const box = $app.querySelector("#vl-res");
+  if (!box) return;
+  const f = fold(q.trim());
+  if (f.length < 2) return void (box.innerHTML = "");
+  const t = today();
+  const res = [];
+  for (const x of coll("screen")) {
+    if (!fold(x.title).includes(f)) continue;
+    const img = phUrl(x.poster);
+    if (x.kind === "show" && x.next && (!x.next.aired_at || x.next.aired_at.slice(0, 10) <= t))
+      res.push(`<div class="vl-r">${img ? `<img src="${img}" alt="" />` : `<span>📺</span>`}<span class="grow"><b>${esc(x.title)}</b><small>Série · prochain : ${esc(epCode(x.next))}</small></span><button class="primary small" data-act="epseen" data-id="${x.id}">✓ ${esc(epCode(x.next))} vu</button></div>`);
+    else if (x.kind === "movie")
+      res.push(`<div class="vl-r">${img ? `<img src="${img}" alt="" />` : `<span>🎬</span>`}<span class="grow"><b>${esc(x.title)}</b><small>Film${x.status === "watched" ? " · déjà vu" : ""}</small></span><button class="primary small" data-act="vlmovie" data-id="${x.id}">✓ Vu aujourd’hui</button></div>`);
+  }
+  const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
+  for (const i of coll("listItems")) {
+    const l = lists.get(i.listId);
+    if (!l || isFinished(l, i.status) || !fold(itemLabel(i.text)).includes(f)) continue;
+    const img = phUrl(i.image);
+    res.push(`<div class="vl-r">${img ? `<img src="${img}" alt="" />` : `<span>${esc(l.icon || "✨")}</span>`}<span class="grow"><b>${esc(itemLabel(i.text))}</b><small>${esc(l.name)}</small></span><button class="primary small" data-act="vlitem" data-id="${i.id}">✓ ${l.source === "livre" || /livre|lecture/i.test(l.name) ? "Lu" : "Vu"} aujourd’hui</button></div>`);
+  }
+  box.innerHTML = res.slice(0, 6).join("") || `<p class="fine">Rien dans tes séries et listes. Touche « Plus de choix » pour le chercher partout.</p>`;
+}
+function vlNoteSheet(key) {
+  const g = seenWall().find((x) => x.key === key);
+  if (!g) return;
+  const last = [...g.entries].sort((a, b) => b.date.localeCompare(a.date))[0];
+  openSheet(
+    esc(g.title),
+    `<div class="vl-sh">${g.img ? `<img src="${g.img}" alt="" />` : `<span class="vl-ph big"><i>${TYPE_ICON[g.type]}</i></span>`}
+       <p class="fine">${{ film: "Film", serie: `Série · ${Math.max(1, g.eps)} épisode${g.eps > 1 ? "s" : ""}`, livre: "Livre", video: "Vidéo", autre: "" }[g.type] ?? ""}${g.type ? " · " : ""}${esc(fmtShort(g.last))}</p></div>
+     ${fld("Ma note", radios("note", [["", "—"], ...NOTES.map(([k, sym, l]) => [k, k === "coeur" ? "♥ Coup de cœur" : k === "bof" ? "bof" : sym])], g.note || ""))}
+     ${fld("Ce que j’en ai pensé", `<textarea name="noteText" rows="2" placeholder="Une phrase, si tu veux">${esc(g.noteText)}</textarea>`)}
+     <button type="button" class="link" data-act2="vledit" data-id="${last.k}:${last.id}">Corriger le jour ou retirer ›</button>`,
+    {
+      submitLabel: "Garder",
+      submit: (f) => {
+        const p = { avis: f.note || undefined, avisText: (f.noteText || "").trim() || undefined };
+        patch(last.k === "l" ? "dayLogs" : "listItems", last.id, p);
+        vibrate();
+      },
+    },
+  );
+}
 function seenDayHtml(d) {
   const xs = seenOfDay(d);
   return `<section class="card-plain"><h3>🎬 Vu / lu ${d === today() ? "aujourd’hui" : "ce jour-là"}${xs.length ? ` <small class="muted">${xs.length}</small>` : ""}</h3>
@@ -2450,6 +2702,8 @@ function movieAct(t, kind, date = today(), minutes) {
 // ---------- Plus ----------
 function viewPlus() {
   if (N.more === "journal") return viewJournal();
+  if (N.more === "vulu") return viewVuLu();
+  if (N.more === "musique") return viewMusique();
   if (N.more === "projets") return viewProjects();
   if (N.more === "mois") return viewMonth();
   if (N.more === "annee") return viewYear();
@@ -2538,7 +2792,8 @@ function viewPlus() {
     `<ul class="rows">${hmTodos.map(todoRow).join("") || `<li class="empty">Rien à faire 🎉</li>`}</ul>${addForm("addtodo", "Ajouter une tâche…")}`,
     "c3 hm-todo",
   );
-  const B = { semaine: week, jour, aujourdhui: auj, raccourcis, souvenir: giftHtml(), vu: consumedHtml(), afaire };
+  const chanson = `<section class="hc-block"><div class="hc-title"><h2>Chanson du jour</h2><button class="link" data-act="musique">mes chansons ›</button></div>${songCard(t)}</section>`;
+  const B = { semaine: week, jour, aujourdhui: auj, chanson, raccourcis, souvenir: giftHtml(), vu: consumedHtml(), afaire };
   const L = homeLayout();
   return {
     title: `${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"}${styleOf() === "chaud" ? "" : " ✦"}`,
@@ -2554,6 +2809,7 @@ const HOME_BLOCKS = [
   ["semaine", "La semaine en bulles"],
   ["jour", "Comment ça va ? (ma page, humeur, photos)"],
   ["aujourdhui", "Aujourd’hui (rendez-vous et tâches)"],
+  ["chanson", "La chanson du jour"],
   ["raccourcis", "Raccourcis"],
   ["souvenir", "Le souvenir surprise"],
   ["vu", "J’ai vu / lu aujourd’hui"],
@@ -2562,7 +2818,13 @@ const HOME_BLOCKS = [
 function homeLayout() {
   const keys = HOME_BLOCKS.map(([k]) => k);
   const saved = LOOK.home ?? {};
-  const order = [...(saved.order ?? []).filter((k) => keys.includes(k)), ...keys.filter((k) => !(saved.order ?? []).includes(k))];
+  // Une partie nouvelle arrive à sa place de départ (juste après celle qui la précède), pas tout en bas.
+  const order = (saved.order ?? []).filter((k) => keys.includes(k));
+  keys.forEach((k, i) => {
+    if (order.includes(k)) return;
+    const at = i ? order.indexOf(keys[i - 1]) : -1;
+    order.splice(at + 1, 0, k);
+  });
   return { order, hidden: saved.hidden ?? ["afaire", "raccourcis"] };
 }
 function homeOrgSheet() {
@@ -2861,6 +3123,7 @@ function viewJournal() {
           <p class="jp-date">${esc(calLabel(t))}</p>
           <div class="hj-moods jp-moods ${hasMemes() ? "memes" : ""}">${moodButtons(t, mine)}</div>
           <button class="jd-text jp-text" data-act="journal-day" data-id="${t}">${mine && mine.text.trim() ? richHtml(mine.text) : `<span class="jd-ph">${t === t0 ? "Comment ça va aujourd’hui ?" : "Ce que je veux garder de ce jour…"} Touche ici pour écrire…</span>`}</button>
+          ${songCard(t)}
           ${mine?.text?.trim() ? `<p class="jp-meta">Écrit le ${esc(fmtShort(isoOf(new Date(mine.createdAt || Date.now()))))}${mine.updatedAt && isoOf(new Date(mine.updatedAt)) !== isoOf(new Date(mine.createdAt || 0)) ? ` · retouché le ${esc(fmtShort(isoOf(new Date(mine.updatedAt))))}` : ""}</p>` : ""}
         </section>
         ${photoStripHtml(t)}
@@ -3766,6 +4029,8 @@ function sharedSheet() {
   const vList = coll("lists").find((l) => l.kind === "gallery" && l.source === "video");
   const imgs = (s.files ?? []).filter((f) => (f.mimeType || "").startsWith("image/") && f.uri);
   if (imgs.length) return void sharedPhotos(imgs);
+  const mus = (text.match(MUSIC_LINK) ?? [""])[0].replace(/[).,]+$/, "");
+  if (mus) return songSheet(today(), mus);
   if (!text) return toast("Seuls les liens et les textes peuvent être partagés vers Bujo pour l’instant.");
   if (video && vList) {
     const t = today();
@@ -4358,26 +4623,10 @@ function seenAsksHtml() {
 const isShoppingList = (l) => /cours|achat|shopping|supermarch|[ée]picerie|march[ée]|pharmacie|bricolage/i.test(l?.name ?? "") || ["🛒", "🧺", "🛍️", "🛍"].includes(l?.icon);
 function consumedHtml() {
   const t = today();
-  const lists = new Map(coll("lists").filter((l) => l.kind === "gallery").map((l) => [l.id, l]));
-  const done = coll("listItems").filter((i) => i.doneAt === t && lists.has(i.listId));
-  // Aussi : épisodes et films vus, livres lus (notés dans la journée), et ce qui est coché dans les listes (sauf les courses).
-  const shown = done.map((i) => String(itemLabel(i.text)).toLowerCase());
-  const seen = coll("dayLogs").filter((l) => l.date === t && (l.tag === SCREEN_TAG.key || l.tag === "lecture") && !shown.some((x) => String(l.text || "").toLowerCase().includes(x)));
-  const all = new Map(coll("lists").map((l) => [l.id, l]));
-  const checked = coll("listItems").filter((i) => {
-    const l = all.get(i.listId);
-    return l && l.kind !== "gallery" && i.done && i.checkedAt === t && !isShoppingList(l) && !shown.includes(String(i.text).toLowerCase());
-  });
-  const chips = [
-    ...done.map((i) => `<span class="chip">${image(i.image) ? `<img class="chip-img" src="${image(i.image)}" alt="" />` : esc(lists.get(i.listId).icon)} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="unconsume" data-id="${esc(i.id)}" aria-label="Retirer d’aujourd’hui">×</button></span>`),
-    ...seen.map((l) => { const im = logPoster(l.text); return `<span class="chip">${im ? `<img class="chip-img" src="${im}" alt="" />` : l.tag === "lecture" ? "📚" : "📺"} ${esc(l.text)}</span>`; }),
-    ...checked.map((i) => `<span class="chip">${esc(all.get(i.listId).icon || "✅")} ${esc(itemLabel(i.text))}<button class="chip-x" data-act="item" data-id="${esc(i.id)}" aria-label="Décocher">×</button></span>`),
-  ];
-  return section(
-    "Aujourd’hui j’ai vu / lu",
-    `${seenAsksHtml()}${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}<button class="btn" data-act="consumed">+ Ajouter un film, une vidéo, un livre…</button>`,
-    "c6",
-  );
+  const xs = seenOfDay(t);
+  return `<section class="hc-block vl-today"><div class="hc-title"><h2>Vu &amp; lu aujourd’hui</h2><button class="link" data-act="vulu">le mur ›</button></div>
+    ${seenAsksHtml()}
+    <div class="vl-row">${xs.map((x) => `<button class="vl-mini" data-act="seenedit" data-id="${esc(x.key)}">${x.img ? `<img src="${x.img}" alt="" />` : `<span>${esc(x.icon)}</span>`}<small>${esc(x.title)}</small></button>`).join("")}<button class="vl-mini add" data-act="consumed"><span>＋</span><small>un titre</small></button></div></section>`;
 }
 
 // ---------- Bilans (mois et année) : états du jour, séries & films ----------
@@ -4815,6 +5064,12 @@ const hourLabel = (h) => h.replace(":", " h ").replace(/ 00$/, "").replace(/^0/,
 $sheet.addEventListener("change", (e) => {
   if (sheetSync && e.target.closest?.("form")) sheetSync(e.target.closest("form"), e.target);
 });
+$app.addEventListener("input", (e) => {
+  if (e.target.dataset?.vlq === undefined) return;
+  clearTimeout(vlTimer);
+  vlTimer = setTimeout(() => vlSearch(e.target.value), 120);
+});
+let vlTimer = 0;
 $sheet.addEventListener("change", (e) => {
   if (e.target.dataset?.act !== "memeadd") return;
   void addMemes(e.target.files, Number(e.target.dataset.mood));
@@ -4900,7 +5155,7 @@ function eventSheet(ev) {
     `<div class="evf" data-evform data-new="${isNew ? 1 : ""}">
        <div class="ev-tiles">${kinds.map(([k, ic, label, c]) => `<label class="ev-tile" style="--c:${pop(c)}"><input type="radio" name="kind" value="${k}" ${(ev.kind ?? "rdv") === k ? "checked" : ""} /><span><i>${ic}</i>${label}</span></label>`).join("")}</div>
        <input class="ev-title" name="title" value="${esc(ev.title)}" required ${isNew && N.tab !== "agenda" ? "autofocus" : ""} placeholder="Quoi ?" aria-label="Titre" />
-       ${isNew && N.tab === "agenda" ? `<label class="ev-photos">📷 Ajouter des photos au ${esc(fmtLong(ev.date))}<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${ev.date}" data-close="1" hidden /></label>` : ""}
+       ${isNew && N.tab === "agenda" ? `<div class="ev-extras"><label class="ev-photos">📷 Photos du ${esc(fmtShort(ev.date))}<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${ev.date}" data-close="1" hidden /></label>${ev.date <= today() ? `<button type="button" class="ev-photos" data-act2="songday" data-id="${ev.date}">🎵 Chanson de ce jour</button>` : ""}</div>` : ""}
        <div class="ev-when">
          <p class="ev-lbl">Quand</p>
          <div class="ev-chips">${days.map((d) => chip("dateq", d, dayChipLabel(d), d === ev.date)).join("")}${chip("dateq", "other", "📅 Autre")}</div>
@@ -5231,6 +5486,23 @@ $sheet.addEventListener("click", (e) => {
     }
     closeSheet();
     return entrySheet(coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0], t);
+  }
+  if (el.dataset.act2 === "songfetch") return void songFetch(el);
+  if (el.dataset.act2 === "songday") {
+    sheetPushed = false;
+    closeSheet(true);
+    return songSheet(el.dataset.id);
+  }
+  if (el.dataset.act2 === "songdel") {
+    const e = coll("journal").filter((j) => j.date === el.dataset.id && j.song).sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (e) patch("journal", e.id, { song: undefined });
+    sheetPushed = false;
+    closeSheet(true);
+    return toast("Chanson retirée");
+  }
+  if (el.dataset.act2 === "vledit") {
+    closeSheet();
+    return seenEditSheet(el.dataset.id);
   }
   if (el.dataset.act2 === "memedel") {
     if (!confirm("Retirer ce mème ?")) return;
@@ -5702,6 +5974,31 @@ $app.addEventListener("click", (e) => {
       return openJDay(id);
     case "memes":
       return memesSheet();
+    case "song":
+      return songSheet(id || today());
+    case "musique":
+      return go({ tab: "plus", more: "musique", project: null });
+    case "vulu":
+      return go({ tab: "plus", more: "vulu", project: null });
+    case "vlnote":
+      return vlNoteSheet(id);
+    case "vlmovie": {
+      const x = find("screen", id);
+      if (!x) return;
+      movieAct(x, "watch");
+      toast(`✓ « ${x.title} » vu aujourd’hui`);
+      return;
+    }
+    case "vlitem": {
+      const it = find("listItems", id);
+      const l = it && find("lists", it.listId);
+      if (!l) return;
+      vibrate();
+      patch("listItems", it.id, { status: finalOf(l), doneAt: t, prevStatus: it.status ?? "" });
+      logConsumed(l, it.text, it, t);
+      toast(`✓ « ${itemLabel(it.text)} » ajouté à aujourd’hui`);
+      return;
+    }
     case "soir":
       return soirSheet();
     case "jbweek": {
