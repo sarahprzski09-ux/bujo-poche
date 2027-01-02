@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v85";
+const APP_VERSION = "bujo-poche-v86";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -426,6 +426,11 @@ function menuGo(i) {
 // ---------- Apparence propre à ce téléphone (couleurs, fond, polices, taille) ----------
 const LOOK_KEY = "bujo-poche-look";
 let LOOK = { theme: "", bg: "", title: "", script: "", text: "", size: 1, ...lsGet(LOOK_KEY) };
+// Nouvelle apparence (tons chauds) : une fois, à la place de l'ancienne ; les autres styles restent au choix dans Apparence.
+if (!LOOK.v3) {
+  LOOK = { ...LOOK, style: "chaud", amb: undefined, title: "", script: "", text: "", v3: 1 };
+  lsSet(LOOK_KEY, LOOK);
+}
 // Styles complets (couleurs, fond, polices). « » = le carnet d'avant, avec les couleurs de l'ordinateur.
 const STYLES = [
   ["nuit", "Nuit douce", "violet nuit, cartes de verre, police rétro", ["#15131f", "#c9b8ff", "#9be7d8", "#ffb4c8"]],
@@ -436,9 +441,10 @@ const STYLES = [
   ["galerie", "Galerie", "mosaïque de notes, typo fine", ["#fffaf7", "#dfe6ff", "#ffd9c4", "#4f6bd8"]],
   ["", "Carnet", "crème et quadrillé, comme avant", ["#f8eedf", "#e2482f", "#f3cf6e", "#a9c6a0"]],
 ];
+STYLES.unshift(["chaud", "Tons chauds", "beige, vieux rose, framboise, photos en grand", ["#f3eae0", "#c2305a", "#f2d9d8", "#fadbc0"]]);
 /** Styles clairs (pastel) : mêmes réglages que les styles de nuit, en version lumineuse. */
-const LIGHT_STYLES = new Set(["lait", "pate", "galerie"]);
-const styleOf = () => (LOOK.style === undefined ? "nuit" : LOOK.style);
+const LIGHT_STYLES = new Set(["lait", "pate", "galerie", "chaud"]);
+const styleOf = () => (LOOK.style === undefined ? "chaud" : LOOK.style);
 const TITLE_FONTS = [
   ["", "DM Serif Display", '"DM Serif Display", Georgia, serif'],
   ["fraunces", "Fraunces", '"Bujo Fraunces", Georgia, serif'],
@@ -2374,23 +2380,39 @@ function viewPlus() {
     })
     .join("")}</nav>`;
   const pics = dayPhotos(t);
-  const jour = `<section class="hj-hero">
-      <span class="hj-sun" aria-hidden="true"></span>
-      <button class="hj-head" data-act="more" data-id="journal-page"><b>${mine?.text?.trim() ? "Ma page du jour" : "Comment ça va&nbsp;?"}</b><small>${mine?.text?.trim() ? "ouvrir ma page ›" : "Une ligne suffit, ou une photo."}</small></button>
-      <textarea class="hm-jtext hj-text" data-k="home-journal" rows="3" placeholder="Écris ici…">${esc(mine?.text ?? "")}</textarea>
-      <div class="hj-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}" aria-label="Humeur ${i + 1}">${m}</button>`).join("")}</div>
-      <div class="hj-acts">${PASTE_BTN('textarea[data-k="home-journal"]')}<label class="hj-btn" aria-label="Ajouter des photos du jour">📷 Photo<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label><small class="hm-jsaved" id="hm-jsaved"></small></div>
-      ${pics.length || PH_PENDING.get(t) ? `<div class="hm-pics">${pics.slice(-8).map((ph) => { const u = phUrl(ph.src); return `<button class="hm-pic ${Date.now() - (ph.createdAt || 0) < 4000 ? "ph-fresh" : ""}" data-act="photo" data-id="${ph.id}">${u ? `<img src="${u}" alt="" loading="lazy" />` : "🖼️"}</button>`; }).join("")}${phWait(t)}</div>` : ""}
-    </section>`;
+  // La photo du jour en grand (la favorite, sinon la première), les autres en mosaïque dessous.
+  const hero = pics.find((p) => p.fav) ?? pics[0];
+  const hu = hero ? phUrl(hero.src) : "";
+  const pend = PH_PENDING.get(t) || 0;
+  const fresh = (p) => (Date.now() - (p.createdAt || 0) < 4000 ? "ph-fresh" : "");
+  const rest = pics.filter((p) => p !== hero);
+  const cellsAll = [
+    ...rest.map((ph) => { const u = phUrl(ph.src); return `<button class="hm-pic ${fresh(ph)}" data-act="photo" data-id="${ph.id}">${u ? `<img src="${u}" alt="" loading="lazy" />` : `<span class="ph-wait"></span>`}</button>`; }),
+    ...Array.from({ length: hero ? pend : Math.max(0, pend - 1) }, () => `<span class="hm-pic ph-wait" aria-label="Image en cours d’ajout"></span>`),
+  ];
+  const shown = cellsAll.slice(0, 3);
+  const extra = cellsAll.length - shown.length;
+  const addTile = `<label class="hj-btn hp-add" aria-label="Ajouter des photos du jour"><span>＋</span>${pics.length ? "" : "<small>photos</small>"}<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label>`;
+  const mosaic = hero || pend ? `<div class="hm-pics hp-mosaic n${shown.length}">${shown.join("")}${extra > 0 ? `<button class="hp-more" data-act="more" data-id="journal-page">+${extra}</button>` : ""}${addTile}</div>` : "";
+  const jour = `<section class="hp-hero ${hero ? "has" : "empty"}">
+      ${hero
+        ? `<button class="hp-photo ${fresh(hero)}" data-act="photo" data-id="${hero.id}" aria-label="Voir ma photo du jour">${hu ? `<img src="${hu}" alt="" />` : `<span class="ph-wait"></span>`}</button>`
+        : pend
+          ? `<span class="hp-photo"><span class="ph-wait"></span></span>`
+          : `<label class="hp-photo hp-ask"><span><b>📷</b>Ajoute ta photo du jour</span><input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label>`}
+      <div class="hp-over">
+        <button class="hj-head hp-head" data-act="more" data-id="journal-page"><b>${mine?.text?.trim() ? "Ma page du jour" : "Comment ça va&nbsp;?"}</b><small>${mine?.text?.trim() ? "ouvrir ma page ›" : "une ligne suffit"}</small></button>
+        <div class="hj-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}" aria-label="Humeur ${i + 1}">${m}</button>`).join("")}</div>
+        <textarea class="hm-jtext hj-text" data-k="home-journal" rows="2" placeholder="Une ligne sur ta journée…">${esc(mine?.text ?? "")}</textarea>
+      </div>
+    </section>${mosaic}`;
   const evs = eventsBetween(t, t).filter((x) => x.ev.kind !== "travail").sort((a, b) => (a.ev.start || "").localeCompare(b.ev.start || ""));
-  const card = (inner, c, attrs = "") => `<div class="hc-card" style="--c:var(--pop${c})" ${attrs}>${inner}</div>`;
-  const cards = [
-    ...evs.map(({ ev }) => card(`<button class="hc-main" data-act="event" data-id="${ev.id}"><b>${esc(ev.title)}</b><small>${ev.start ? esc(ev.start) + (ev.end ? ` – ${esc(ev.end)}` : "") : "toute la journée"}</small></button><em>rendez-vous</em>`, 5)),
-    ...hmTodos.map((x) => card(`<div class="hc-main">${tick(x.done, "todo", x.id)}<b data-act="todotext" data-id="${x.id}">${esc(x.text)}</b></div><em>${x.day && x.day < t ? "en retard" : "tâche"}</em>`, 4)),
-    card(`<button class="hc-main hc-add" data-act="qago" data-id="tache"><b>＋</b><small>une tâche</small></button>`, 3),
-  ].join("");
-  const auj = `<section class="hc-block"><div class="hc-title"><h2>Aujourd’hui</h2><button class="link" data-act="tab" data-id="agenda">agenda ›</button></div>
-      <div class="hc-row">${cards}</div>${hmMore ? `<button class="link hc-more" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} tâche${hmMore > 1 ? "s" : ""} ›</button>` : ""}</section>`;
+  // Aujourd'hui : une frise (heure, trait de couleur, quoi), rendez-vous puis tâches.
+  const evRow = ({ ev }) => `<button class="ht-row" data-act="event" data-id="${ev.id}" style="--c:${ev.color && !/^p\d$/.test(ev.color) ? ev.color : `var(--pop${ev.color ? ev.color.slice(1) : (ev.pop ?? 5)})`}"><b class="ht-time">${ev.start ? esc(ev.start) : "Journée"}</b><i class="ht-bar"></i><span><b>${esc(ev.title)}</b><small>${ev.end ? `jusqu’à ${esc(ev.end)}` : "rendez-vous"}</small></span></button>`;
+  const todoLine = (x) => `<div class="ht-row ht-todo">${tick(x.done, "todo", x.id)}<span data-act="todotext" data-id="${x.id}"><b>${esc(x.text)}</b>${x.day && x.day < t ? `<small class="late">en retard</small>` : ""}</span></div>`;
+  const auj = `<section class="hc-block ht-block"><div class="hc-title"><h2>Aujourd’hui</h2><button class="link" data-act="tab" data-id="agenda">agenda ›</button></div>
+      <div class="ht-card">${evs.map(evRow).join("")}${hmTodos.map(todoLine).join("")}${!evs.length && !hmTodos.length ? `<p class="ht-empty">Rien de prévu : profite.</p>` : ""}
+      <button class="ht-add" data-act="qago" data-id="tache">＋ une tâche</button></div>${hmMore ? `<button class="link hc-more" data-act="tab" data-id="jour">+ ${hmMore} autre${hmMore > 1 ? "s" : ""} tâche${hmMore > 1 ? "s" : ""} ›</button>` : ""}</section>`;
   const chip = (attrs, icon, label, sub = "") => `<button class="hr-chip" ${attrs}><i>${icon}</i><span>${label}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
   const raccourcis = `<section class="hr-block"><div class="hr-row">
       ${chip('data-act="more" data-id="journal-page"', "📖", "Journal", pages ? `${pages} page${pages > 1 ? "s" : ""}` : "")}
@@ -2413,7 +2435,7 @@ function viewPlus() {
   const B = { semaine: week, jour, aujourdhui: auj, raccourcis, souvenir: giftHtml(), vu: consumedHtml(), afaire };
   const L = homeLayout();
   return {
-    title: `${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"} ✦`,
+    title: `${hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour"}${styleOf() === "chaud" ? "" : " ✦"}`,
     script: fmtDay(t),
     cls: "hm hm2",
     body: `<button class="hm-org" data-act="homeorg">✎ Organiser</button>
