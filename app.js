@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v93";
+const APP_VERSION = "bujo-poche-v94";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -4626,7 +4626,7 @@ function consumedHtml() {
   const xs = seenOfDay(t);
   return `<section class="hc-block vl-today"><div class="hc-title"><h2>Vu &amp; lu aujourd’hui</h2><button class="link" data-act="vulu">le mur ›</button></div>
     ${seenAsksHtml()}
-    <div class="vl-row">${xs.map((x) => `<button class="vl-mini" data-act="seenedit" data-id="${esc(x.key)}">${x.img ? `<img src="${x.img}" alt="" />` : `<span>${esc(x.icon)}</span>`}<small>${esc(x.title)}</small></button>`).join("")}<button class="vl-mini add" data-act="consumed"><span>＋</span><small>un titre</small></button></div></section>`;
+    <div class="vl-row">${xs.map((x) => `<button class="vl-mini" data-act="seenedit" data-id="${esc(x.key)}">${x.img ? `<img src="${x.img}" alt="" />` : `<span>${esc(x.icon)}</span>`}<small>${esc(x.title)}</small></button>`).join("")}<button class="vl-mini vl-plus" data-act="consumed"><span>＋</span><small>un titre</small></button></div></section>`;
 }
 
 // ---------- Bilans (mois et année) : états du jour, séries & films ----------
