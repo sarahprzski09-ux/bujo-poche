@@ -1824,3 +1824,15 @@ html[data-style="chaud"] .hc-title h2 { font-size: 22px; }
 .mu-tile small { font-size: 12px; color: var(--muted); }
 .ev-extras { display: flex; gap: 8px; }
 .ev-extras .ev-photos { flex: 1; margin: 10px 0 4px; font: inherit; font-weight: 700; font-size: 14px; background: none; }
+.song-q { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; border-radius: 24px; background: var(--surface); margin-bottom: 6px; }
+.song-q input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 16px; color: var(--ink); }
+.song-res { display: grid; gap: 2px; margin-bottom: 10px; }
+.song-res:empty { display: none; }
+.song-r { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 4px; border: 0; border-radius: 12px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.song-r:active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.song-r img, .song-r > span:first-child { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 8px; object-fit: cover; display: grid; place-items: center; background: color-mix(in srgb, var(--pop6) 80%, var(--surface)); }
+.song-r .grow { display: grid; min-width: 0; }
+.song-r b { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-r small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Fenêtres longues : rien ne se tasse (la fenêtre défile) */
+.sheet > * { flex-shrink: 0; }

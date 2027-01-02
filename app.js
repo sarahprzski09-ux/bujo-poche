@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v94";
+const APP_VERSION = "bujo-poche-v96";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -1586,13 +1586,14 @@ function songSheet(day = today(), link = "") {
   openSheet(
     "🎵 Chanson du jour",
     `<div class="song-prev"><span class="song-cover">${cur?.cover ? `<img src="${cur.cover}" alt="" />` : "🎵"}</span><span class="grow"><b data-song="t">${esc(cur?.title ?? "")}</b><small data-song="a">${esc(cur?.artist ?? "")}</small></span></div>
+     ${NATIVE_HTTP ? `<label class="song-q"><span aria-hidden="true">🔎</span><input data-songq placeholder="Un titre ou un artiste…" autocomplete="off" enterkeyhint="search" aria-label="Chercher une chanson" /></label><div class="song-res" id="song-res"></div>` : ""}
      ${uiRows([uiRow("day", "Le jour", `<input type="date" name="day" value="${day}" max="${today()}" aria-label="Jour de la chanson" />`)])}
-     <label class="f"><span>Lien Tidal, Spotify, Deezer…</span><span class="song-link"><input name="link" value="${esc(link || cur?.link || "")}" inputmode="url" placeholder="Colle le lien du morceau" />${PASTE_BTN('input[name="link"]')}</span></label>
+     <label class="f"><span>Ou un lien Tidal, Spotify, Deezer…</span><span class="song-link"><input name="link" value="${esc(link || cur?.link || "")}" inputmode="url" placeholder="Colle le lien du morceau" />${PASTE_BTN('input[name="link"]')}</span></label>
      ${NATIVE_HTTP ? `<button type="button" class="btn wide soft" data-act2="songfetch">🔎 Trouver le titre et la pochette</button>` : ""}
      ${fld("Titre", `<input name="title" value="${esc(cur?.title ?? "")}" placeholder="Pink + White" />`)}
      ${fld("Artiste", `<input name="artist" value="${esc(cur?.artist ?? "")}" placeholder="Frank Ocean" />`)}
      <input type="hidden" name="cover" value="${esc(cur?.cover ?? "")}" />
-     ${cur?.link ? `<a class="btn wide" href="${esc(cur.link)}" target="_blank" rel="noopener">▶ Écouter</a>` : ""}
+     ${cur?.link ? `<a class="btn wide" href="${esc(cur.link)}" target="_blank" rel="noopener">▶ ${/tidal/i.test(cur.link) ? "Écouter sur Tidal" : "Écouter"}</a>` : ""}
      ${cur ? `<button type="button" class="btn wide danger-soft" data-act2="songdel" data-id="${day}">Retirer la chanson de ce jour</button>` : ""}`,
     {
       submitLabel: "Garder la chanson",
@@ -1611,6 +1612,71 @@ function songSheet(day = today(), link = "") {
     },
   );
   if (link && NATIVE_HTTP) setTimeout(() => $sheet.querySelector('[data-act2="songfetch"]')?.click(), 50);
+}
+/** Chercher une chanson par son titre ou son artiste (base Deezer, sans clé ; iTunes si Deezer ne répond pas). */
+let SONG_RES = [];
+async function songSearch(q) {
+  const f = q.trim();
+  if (f.length < 2) return [];
+  try {
+    const d = await nhttp(`https://api.deezer.com/search?${new URLSearchParams({ q: f, limit: "8" })}`);
+    const xs = (d.data ?? []).map((x) => ({ title: x.title_short || x.title, artist: x.artist?.name ?? "", album: x.album?.title ?? "", cover: x.album?.cover_medium || x.album?.cover || "" }));
+    if (xs.length) return xs;
+  } catch (e) {
+    console.error(e);
+  }
+  try {
+    const d = await nhttp(`https://itunes.apple.com/search?${new URLSearchParams({ term: f, entity: "song", limit: "8", country: "FR" })}`);
+    return (d.results ?? []).map((x) => ({ title: x.trackName, artist: x.artistName, album: x.collectionName ?? "", cover: x.artworkUrl100?.replace("100x100", "300x300") ?? "" }));
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
+let songTimer = 0;
+let songSeq = 0;
+async function songSearchShow(q) {
+  const box = $sheet.querySelector("#song-res");
+  if (!box) return;
+  if (q.trim().length < 2) return void (box.innerHTML = "");
+  const n = ++songSeq;
+  box.innerHTML = `<p class="fine">Je cherche…</p>`;
+  const xs = await songSearch(q);
+  if (n !== songSeq) return;
+  SONG_RES = xs ?? [];
+  box.innerHTML = xs === null
+    ? `<p class="fine">Pas de connexion à la base de musique : tape le titre et l’artiste plus bas.</p>`
+    : xs.length
+      ? xs.map((x, i) => `<button type="button" class="song-r" data-act2="songpick" data-id="${i}">${x.cover ? `<img data-cover="${esc(x.cover)}" alt="" />` : `<span>🎵</span>`}<span class="grow"><b>${esc(x.title)}</b><small>${esc(x.artist)}${x.album ? ` · ${esc(x.album)}` : ""}</small></span></button>`).join("")
+      : `<p class="fine">Rien trouvé pour « ${esc(q.trim())} ».</p>`;
+  // Les pochettes arrivent ensuite (la page n'affiche que des images déjà chargées par le téléphone).
+  for (const img of box.querySelectorAll("img[data-cover]")) {
+    nhttp(img.dataset.cover, { image: true })
+      .then((u) => u && n === songSeq && (img.src = u))
+      .catch(() => {});
+  }
+}
+async function songPick(i) {
+  const x = SONG_RES[i];
+  const form = $sheet.querySelector("form");
+  if (!x || !form) return;
+  form.title.value = x.title;
+  form.artist.value = x.artist;
+  if (!form.link.value.trim()) form.link.value = `https://listen.tidal.com/search?q=${encodeURIComponent(`${x.title} ${x.artist}`.trim())}`;
+  form.querySelector('[data-song="t"]').textContent = x.title;
+  form.querySelector('[data-song="a"]').textContent = x.artist;
+  $sheet.querySelector("#song-res").innerHTML = "";
+  $sheet.querySelector("[data-songq]").value = "";
+  vibrate();
+  let cover = "";
+  try {
+    const raw = x.cover ? await nhttp(x.cover, { image: true }) : "";
+    cover = raw ? await shrinkImg(raw, 240) : "";
+  } catch {
+    cover = "";
+  }
+  form.cover.value = cover;
+  form.querySelector(".song-cover").innerHTML = cover ? `<img src="${cover}" alt="" />` : "🎵";
 }
 async function songFetch(btn) {
   const form = btn.closest("form");
@@ -5064,6 +5130,11 @@ const hourLabel = (h) => h.replace(":", " h ").replace(/ 00$/, "").replace(/^0/,
 $sheet.addEventListener("change", (e) => {
   if (sheetSync && e.target.closest?.("form")) sheetSync(e.target.closest("form"), e.target);
 });
+$sheet.addEventListener("input", (e) => {
+  if (e.target.dataset?.songq === undefined) return;
+  clearTimeout(songTimer);
+  songTimer = setTimeout(() => void songSearchShow(e.target.value), 350);
+});
 $app.addEventListener("input", (e) => {
   if (e.target.dataset?.vlq === undefined) return;
   clearTimeout(vlTimer);
@@ -5488,6 +5559,7 @@ $sheet.addEventListener("click", (e) => {
     return entrySheet(coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0], t);
   }
   if (el.dataset.act2 === "songfetch") return void songFetch(el);
+  if (el.dataset.act2 === "songpick") return void songPick(Number(el.dataset.id));
   if (el.dataset.act2 === "songday") {
     sheetPushed = false;
     closeSheet(true);
