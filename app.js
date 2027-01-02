@@ -8,7 +8,7 @@ import { computeCycle, CYCLE_DEFAULT, REGLES } from "./cycle.js";
 // Dans l'appli Android (coque Capacitor) : modules du téléphone (notifications, empreinte, partage).
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 // Version de l'appli (la même que le cache de sw.js) : une plus récente en ligne → rechargement.
-const APP_VERSION = "bujo-poche-v87";
+const APP_VERSION = "bujo-poche-v89";
 const NEWS_ID = "2026-12-28d";
 const plug = (n) => window.Capacitor?.Plugins?.[n];
 // Lecteur de QR code : seulement dans une appli Android assez récente pour le contenir.
@@ -90,6 +90,58 @@ const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet"
 const MOODS = ["😣", "😕", "😐", "🙂", "😄"];
 const MOOD_COLORS = ["#d9675a", "#efa070", "#f0cf72", "#b7cf8c", "#7fae74"];
 const MOOD_WORDS = ["pas terrible", "bof", "moyen", "plutôt bien", "super"];
+/** Mes mèmes : des images à moi, rangées par humeur (photos sans jour avec « meme » = l'humeur). */
+const memesOf = (m) => coll("photos").filter((p) => p.meme === m).sort((a, b) => a.createdAt - b.createdAt);
+const hasMemes = () => coll("photos").some((p) => p.meme);
+/** Le mème montré pour une humeur un jour donné : celui choisi ce jour-là, sinon un de la série (le même toute la journée). */
+function memeFor(m, day, entry) {
+  const xs = memesOf(m);
+  if (!xs.length) return null;
+  if (entry?.mood === m && entry.meme) {
+    const chosen = xs.find((p) => p.id === entry.meme);
+    if (chosen) return chosen;
+  }
+  const seed = [...`${day}${m}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return xs[seed % xs.length];
+}
+/** Les boutons d'humeur : mes mèmes quand j'en ai, sinon les smileys. */
+function moodButtons(day, entry, cls = "") {
+  return MOODS.map((em, i) => {
+    const m = i + 1;
+    const mm = memeFor(m, day, entry);
+    const u = mm ? phUrl(mm.src) : "";
+    const on = entry?.mood === m ? "on" : "";
+    return mm
+      ? `<button class="meme ${on} ${cls}" data-act="mood" data-id="${m}" data-day="${day}" data-meme="${mm.id}" aria-label="Humeur : ${MOOD_WORDS[i]}">${u ? `<img src="${u}" alt="" />` : ""}<span>${em}</span></button>`
+      : `<button class="${on} ${cls}" data-act="mood" data-id="${m}" data-day="${day}" aria-label="Humeur : ${MOOD_WORDS[i]}">${em}</button>`;
+  }).join("");
+}
+function memesSheet() {
+  openSheet(
+    "Mes mèmes",
+    `<p class="fine">Enregistre tes mèmes préférés et range chacun dans une humeur. Ils remplacent les smileys sur l’accueil et dans le journal.</p>
+     ${MOODS.map((em, i) => {
+       const m = i + 1;
+       const xs = memesOf(m);
+       return `<div class="mm-row"><p class="mm-h"><span>${em}</span>${MOOD_WORDS[i]}<small>${xs.length || ""}</small></p>
+         <div class="mm-list">${xs.map((p) => { const u = phUrl(p.src); return `<button type="button" class="mm-th" data-act2="memedel" data-id="${p.id}" aria-label="Retirer ce mème">${u ? `<img src="${u}" alt="" />` : `<span class="ph-wait"></span>`}</button>`; }).join("")}
+         <label class="mm-add" aria-label="Ajouter des mèmes pour ${MOOD_WORDS[i]}">＋<input type="file" accept="image/*" multiple data-act="memeadd" data-mood="${m}" hidden /></label></div></div>`;
+     }).join("")}
+     <p class="fine">Touche un mème pour le retirer.</p>`,
+  );
+}
+async function addMemes(files, m) {
+  const list = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
+  for (const f of list) {
+    try {
+      put("photos", { id: uid(), date: "", meme: m, src: await fileToJpeg(f, 720, 0.82), createdAt: Date.now(), noGift: true });
+    } catch {
+      /* image illisible */
+    }
+  }
+  if (list.length) (vibrate(), toast(`✓ ${list.length} mème${list.length > 1 ? "s" : ""} ajouté${list.length > 1 ? "s" : ""}`));
+  memesSheet();
+}
 const WD_SHORT = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
 const MONTHS_SHORT_FR = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 /** Une page « juste une humeur » : rien d'écrit, rien de collé. */
@@ -904,6 +956,7 @@ function render() {
       widgetPush();
       if (!widgetFirst) (widgetFirst = true), setTimeout(() => void widgetTakePending(), 800);
       if (shared) setTimeout(sharedSheet, 0);
+      if (soirPending) setTimeout(openSoir, 0);
     }
     if (S.data) setTimeout(backfillSeen, 0);
   } catch (err) {
@@ -2449,7 +2502,8 @@ function viewPlus() {
           : `<label class="hp-photo hp-ask"><span><b>📷</b>Ajoute ta photo du jour</span><input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label>`}
       <div class="hp-over">
         <button class="hj-head hp-head" data-act="more" data-id="journal-page"><b>${mine?.text?.trim() ? "Ma page du jour" : "Comment ça va&nbsp;?"}</b><small>${mine?.text?.trim() ? "ouvrir ma page ›" : "une ligne suffit"}</small></button>
-        <div class="hj-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}" aria-label="Humeur ${i + 1}">${m}</button>`).join("")}</div>
+        <div class="hj-moods ${hasMemes() ? "memes" : ""}">${moodButtons(t, mine)}</div>
+        <button class="hp-memes" data-act="memes">${hasMemes() ? "✎ mes mèmes" : "✨ mettre mes mèmes à la place des smileys"}</button>
         <textarea class="hm-jtext hj-text" data-k="home-journal" rows="2" placeholder="Une ligne sur ta journée…">${esc(mine?.text ?? "")}</textarea>
       </div>
     </section>${mosaic}`;
@@ -2738,8 +2792,29 @@ function viewJournal() {
     const t = N.jdate && N.jdate <= t0 ? N.jdate : t0; // le jour affiché (aujourd'hui, ou un jour d'avant choisi)
     const all = [...coll("journal")].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
     const mine = all.find((j) => j.date === t);
-    const lockedDay = t < t0 && mine && !onlyMood(mine) && !PJ.open;
-    const past = all.filter((j) => j.date !== t0);
+    // La page du jour : sa photo posée comme un tirage (la favorite, sinon la première).
+    const dps = dayPhotos(t);
+    const top = dps.find((p) => p.fav) ?? dps[0];
+    const tu = top ? phUrl(top.src) : "";
+    const tirage = top
+      ? `<button class="jp-tirage" data-act="photo" data-id="${top.id}" aria-label="Voir la photo de cette page">${tu ? `<img src="${tu}" alt="${esc(top.caption ?? "")}" />` : `<span class="ph-wait"></span>`}${top.caption ? `<i>${esc(top.caption)}</i>` : ""}</button>`
+      : `<label class="jp-tirage jp-empty"><span>📷</span><b>Ajoute la photo de cette page</b><input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label>`;
+    // Les autres pages, comme une pellicule : les jours écrits ou photographiés, du plus récent au plus ancien.
+    const filmDays = [...new Set([...coll("journal").filter((j) => j.text?.trim() || j.mood).map((j) => j.date), ...coll("photos").filter((p) => p.date && !p.meme).map((p) => p.date)])]
+      .filter((dd) => dd <= t0)
+      .sort((x, y) => y.localeCompare(x))
+      .slice(0, 30);
+    const film = filmDays.length > 1
+      ? `<div class="jp-film-h"><h2>Les autres pages</h2></div><div class="jp-film">${filmDays
+          .map((dd) => {
+            const p = dayPhotos(dd).find((x) => x.fav) ?? dayPhotos(dd)[0];
+            const u = p ? phUrl(p.src) : "";
+            const j = all.find((x) => x.date === dd);
+            return `<button class="jp-frame ${dd === t ? "on" : ""}" data-act="jdate" data-id="${dd}" aria-label="${esc(fmtDay(dd))}">${u ? `<img src="${u}" alt="" loading="lazy" />` : `<span style="--mc:${j?.mood ? MOOD_COLORS[j.mood - 1] : "var(--pop1)"}">${Number(dd.slice(8))}</span>`}<small>${Number(dd.slice(8))} ${MONTHS_SHORT_FR[Number(dd.slice(5, 7)) - 1]}</small></button>`;
+          })
+          .join("")}</div>`
+      : "";
+    const past = all.filter((j) => j.date !== t0 && j.date !== t);
     const months = [...new Set(past.map((j) => j.date.slice(0, 7)))];
     const sel = months.includes(N.jmonth) ? N.jmonth : months[0];
     const shown = past.filter((j) => j.date.startsWith(sel ?? "-"));
@@ -2757,7 +2832,7 @@ function viewJournal() {
         })
         .join("")}
       <button class="jb-arrow" data-act="jbweek" data-id="7" ${addDays(mon, 7) > t0 ? "disabled" : ""} aria-label="Semaine d’après">›</button>
-    </nav><div class="jb-sub"><span>${esc(fmtDay(t))}</span><label class="jb-pick">📅 un autre jour<input type="date" max="${t0}" value="${t}" data-act-change="jdate" /></label></div>`;
+    </nav><div class="jb-sub"><span></span><label class="jb-pick"><input type="date" max="${t0}" value="${t}" data-act-change="jdate" aria-label="Aller à un autre jour" /></label></div>`;
     // Les jours « juste une humeur » qui se suivent deviennent une rangée de petites étiquettes.
     const items = [];
     for (const j of shown) {
@@ -2776,20 +2851,21 @@ function viewJournal() {
       head: seg,
       body: `
         ${strip}
-        <section class="jd-today">
-          <div class="jd-margin"><b>${d.getDate()}</b><span>${WD_SHORT[d.getDay()]}</span><span>${MONTHS_SHORT_FR[d.getMonth()]}</span></div>
-          <div class="jd-main">
-            ${lockedDay ? `<button class="jd-text" data-act="pastopen"><span class="jd-ph">🔒 Cette page est écrite : touche pour l’ouvrir avec ton code</span></button>` : `<button class="jd-text" data-act="journal-day" data-id="${t}">${mine && mine.text.trim() ? richHtml(mine.text) : `<span class="jd-ph">${t === t0 ? "Comment ça va aujourd’hui ?" : "Ce que je veux garder de ce jour…"} Touche ici pour écrire…</span>`}</button>`}
-            <div class="jd-moods">${MOODS.map((m, i) => `<button class="${mine?.mood === i + 1 ? "on" : ""}" data-act="mood" data-id="${i + 1}" data-day="${t}">${m}</button>`).join("")}${mine?.mood ? `<span>${MOOD_WORDS[mine.mood - 1]}</span>` : ""}</div>
-          </div>
+        <section class="jp-page">
+          ${tirage}
+          <p class="jp-date">${esc(calLabel(t))}</p>
+          <div class="hj-moods jp-moods ${hasMemes() ? "memes" : ""}">${moodButtons(t, mine)}</div>
+          <button class="jd-text jp-text" data-act="journal-day" data-id="${t}">${mine && mine.text.trim() ? richHtml(mine.text) : `<span class="jd-ph">${t === t0 ? "Comment ça va aujourd’hui ?" : "Ce que je veux garder de ce jour…"} Touche ici pour écrire…</span>`}</button>
+          ${mine?.text?.trim() ? `<p class="jp-meta">Écrit le ${esc(fmtShort(isoOf(new Date(mine.createdAt || Date.now()))))}${mine.updatedAt && isoOf(new Date(mine.updatedAt)) !== isoOf(new Date(mine.createdAt || 0)) ? ` · retouché le ${esc(fmtShort(isoOf(new Date(mine.updatedAt))))}` : ""}</p>` : ""}
         </section>
         ${photoStripHtml(t)}
         ${seenDayHtml(t)}
-        <div class="jd-under"><button class="link" data-act="newentry">+ une page pour un autre jour</button></div>
-        ${PJ.open ? "" : pastLockHtml()}${!PJ.open ? "" : `<div class="jd-bar"><h2>Les jours d’avant</h2><span class="sp"></span><button class="pj-relock" data-act="pastlock" aria-label="Refermer les jours d’avant">🔒</button>${months
+        <div class="jd-under"><button class="link" data-act="newentry">+ une page pour un autre jour</button><button class="link" data-act="memes">${hasMemes() ? "✎ mes mèmes" : "✨ mes mèmes"}</button></div>
+        ${film}
+        <div class="jd-bar"><h2>Toutes mes pages</h2><span class="sp"></span>${months
           .slice(0, 4)
           .map((m) => `<button class="${m === sel ? "on" : ""}" data-act="jmonth" data-id="${m}">${MONTHS_SHORT_FR[Number(m.slice(5)) - 1]}</button>`)
-          .join("")}${months.length > 4 ? `<select data-act-change="jmonth">${months.slice(4).map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${MONTHS_SHORT_FR[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join("")}<option value="" ${months.slice(4).includes(sel) ? "" : "selected"}>plus tôt…</option></select>` : ""}</div>
+          .join("")}${months.length > 4 ? `<select data-act-change="jmonth">${months.slice(4).map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${MONTHS_SHORT_FR[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join("")}<option value="" ${months.slice(4).includes(sel) ? "" : "selected"} disabled>plus…</option></select>` : ""}</div>
         <div class="jd-grid">${
           items
             .map((it) =>
@@ -2798,7 +2874,7 @@ function viewJournal() {
                 : fiche(it),
             )
             .join("") || `<p class="empty">Les pages écrites s’afficheront ici.</p>`
-        }</div><button class="link pj-change" data-act="pastchange">Changer mon code à 6 chiffres</button>`}`,
+        }</div>`,
     };
   }
   const d = N.jday;
@@ -3004,7 +3080,7 @@ const photoCell = (p, cls = "") => {
  */
 function allImages() {
   const out = [];
-  for (const p of coll("photos")) out.push({ k: "p" + p.id, src: "jour", url: phUrl(p.src), date: p.date || "", fav: !!p.fav, act: "photo", id: p.id, label: p.caption || "" });
+  for (const p of coll("photos").filter((x) => !x.meme)) out.push({ k: "p" + p.id, src: "jour", url: phUrl(p.src), date: p.date || "", fav: !!p.fav, act: "photo", id: p.id, label: p.caption || "" });
   for (const pr of coll("projects").filter((x) => !x.archived)) {
     const d = isoOf(new Date(pr.updatedAt || pr.createdAt || Date.now()));
     for (const b of (pr.board ?? []).filter((x) => x.type === "image" && x.src)) out.push({ k: "b" + b.id, src: "mood", url: boardPic(b.src), date: d, act: "imgopen", id: "b:" + pr.id + ":" + b.id, label: pr.name });
@@ -3507,12 +3583,74 @@ const numId = (s) => {
   return Math.abs(h) % 2000000000 || 1;
 };
 let lnBusy = false;
+/** Le rappel du soir (réglage de ce téléphone) : « Ta journée en une phrase ? », sauf les soirs où la page est déjà écrite. */
+const soirPref = () => ({ on: LOOK.soir?.on !== false, at: LOOK.soir?.at || "21:30" });
+function soirReminders() {
+  const p = soirPref();
+  if (!p.on) return [];
+  const t = today();
+  return Array.from({ length: 7 }, (_, i) => addDays(t, i))
+    .filter((d) => !coll("journal").some((j) => j.date === d && j.text?.trim()))
+    .map((d) => {
+      const n = coll("photos").filter((x) => x.date === d && !x.meme).length;
+      return {
+        id: `soir:${d}`,
+        at: new Date(`${d}T${p.at}:00`).getTime(),
+        title: "Ta journée en une phrase ?",
+        body: d === t && n ? (n === 1 ? "Ta photo d’aujourd’hui t’attend." : `Tes ${n} photos d’aujourd’hui t’attendent.`) : "Une ligne suffit, ou une photo.",
+        extra: { go: "soir" },
+      };
+    });
+}
+/** Le soir : les photos du jour déjà là, une phrase, et c'est gardé. */
+function soirSheet() {
+  const t = today();
+  const mine = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const ps = dayPhotos(t);
+  openSheet(
+    "Ta journée en une phrase",
+    `${ps.length ? `<div class="soir-pics">${ps.slice(0, 4).map((p) => { const u = phUrl(p.src); return u ? `<img src="${u}" alt="" />` : ""; }).join("")}</div>` : `<label class="soir-add">📷 Ajouter les photos du jour<input type="file" accept="image/*" multiple data-act="dayphotos" data-day="${t}" hidden /></label>`}
+     <p class="jp-date">${esc(calLabel(t))}</p>
+     <div class="hj-moods jp-moods ${hasMemes() ? "memes" : ""}">${moodButtons(t, mine)}</div>
+     <textarea name="phrase" rows="3" class="soir-text" placeholder="Une ligne sur ta journée…" autofocus>${esc(mine?.text ?? "")}</textarea>
+     <button type="button" class="link" data-act2="soirplus">Écrire plus ›</button>`,
+    {
+      submitLabel: "Garder ma journée",
+      submit: (f) => {
+        const txt = (f.phrase || "").trim();
+        if (!txt) return false;
+        const cur = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+        if (cur) patch("journal", cur.id, { text: txt });
+        else put("journal", { id: uid(), date: t, text: txt, createdAt: Date.now() });
+        vibrate();
+        toast("✓ Ta journée est gardée");
+      },
+    },
+  );
+}
+function soirSettingsSheet() {
+  const p = soirPref();
+  openSheet(
+    "Rappel du soir",
+    `<p class="fine">Chaque soir, une notification : « Ta journée en une phrase ? ». Pas les soirs où ta page est déjà écrite.</p>
+     <label class="evc"><input type="checkbox" name="on" ${p.on ? "checked" : ""} /><span>🌙 Recevoir le rappel du soir</span></label>
+     ${fld("À quelle heure", `<input type="time" name="at" value="${p.at}" />`)}`,
+    {
+      submit: (f) => {
+        LOOK.soir = { on: !!f.on, at: f.at || "21:30" };
+        lsSet(LOOK_KEY, LOOK);
+        void nativeReminders(true);
+        toast(f.on ? `🌙 Rappel du soir à ${(f.at || "21:30").replace(":", " h ")}` : "Rappel du soir arrêté");
+      },
+    },
+  );
+}
 async function nativeReminders(force = false) {
   const LN = plug("LocalNotifications");
   // Les tâches sont recalculées ici : une tâche ajoutée sur le téléphone a son rappel, même ordinateur éteint.
   const ta = S.data?.prefs?.tasksAt;
   const mine = ta === null ? [] : taskReminders(coll("todos"), today(), { morning: ta || "09:00" });
-  const list = [...(S.data?.prefs?.reminders ?? []).filter((r) => !/^taches?:/.test(r.id)), ...mine]
+  const list = [...(S.data?.prefs?.reminders ?? []).filter((r) => !/^taches?:/.test(r.id)), ...mine, ...soirReminders()]
     .filter((r) => r.at > Date.now() + 30_000)
     .sort((a, b) => a.at - b.at)
     .slice(0, 120);
@@ -3531,7 +3669,7 @@ async function nativeReminders(force = false) {
     if (pending.notifications?.length) await LN.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
     if (list.length)
       await LN.schedule({
-        notifications: list.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at), allowWhileIdle: true }, smallIcon: "ic_stat_bujo", iconColor: "#E2336B" })),
+        notifications: list.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at), allowWhileIdle: true }, smallIcon: "ic_stat_bujo", iconColor: "#C2305A", ...(r.extra ? { extra: r.extra } : {}) })),
       });
     lsSet(LN_KEY, key);
   } catch (e) {
@@ -3664,7 +3802,21 @@ function sharedSheet() {
     },
   );
 }
+// Toucher le rappel du soir ouvre « Ta journée en une phrase ».
+let soirPending = false;
+function openSoir() {
+  if (!S.data) return void (soirPending = true);
+  soirPending = false;
+  soirSheet();
+}
 if (NATIVE) {
+  try {
+    plug("LocalNotifications")?.addListener("localNotificationActionPerformed", (e) => {
+      if (e?.notification?.extra?.go === "soir") openSoir();
+    });
+  } catch (e) {
+    console.error(e);
+  }
   try {
     plug("CapacitorShareTarget")?.addListener("shareReceived", (ev) => {
       shared = ev;
@@ -3767,7 +3919,7 @@ async function pushSheet() {
     return openSheet(
       "Rappels sur ce téléphone",
       ok
-        ? `<p>✓ Les rappels sont programmés sur ce téléphone : ${n} dans les 14 prochains jours. Pas besoin d’Internet ni de Cloudflare.</p><button type="button" class="btn wide" data-act2="lnnow">↻ Reprogrammer maintenant</button>`
+        ? `<p>✓ Les rappels sont programmés sur ce téléphone : ${n} dans les 14 prochains jours. Pas besoin d’Internet ni de Cloudflare.</p><button type="button" class="btn wide soft" data-act2="soirset">🌙 Rappel du soir : ${soirPref().on ? soirPref().at.replace(":", " h ") : "arrêté"}</button><button type="button" class="btn wide" data-act2="lnnow">↻ Reprogrammer maintenant</button>`
         : `<p>Autorise les notifications pour recevoir les rappels (${n} prévus dans les 14 prochains jours).</p><button type="button" class="btn wide primary" data-act2="lnnow">🔔 Autoriser</button>`,
     );
   }
@@ -4653,6 +4805,11 @@ $sheet.addEventListener("change", (e) => {
   if (sheetSync && e.target.closest?.("form")) sheetSync(e.target.closest("form"), e.target);
 });
 $sheet.addEventListener("change", (e) => {
+  if (e.target.dataset?.act !== "memeadd") return;
+  void addMemes(e.target.files, Number(e.target.dataset.mood));
+  e.target.value = "";
+});
+$sheet.addEventListener("change", (e) => {
   if (e.target.dataset?.act !== "datedpick") return;
   const form = e.target.closest("form");
   const day = form.day.value && form.day.value <= today() ? form.day.value : today();
@@ -5052,6 +5209,23 @@ $sheet.addEventListener("click", (e) => {
     return sheetSync?.(form);
   }
   if (el.dataset.act2 === "follow") return void followShow(el.closest("form"), el.dataset.name, el);
+  if (el.dataset.act2 === "soirset") return soirSettingsSheet();
+  if (el.dataset.act2 === "soirplus") {
+    const txt = $sheet.querySelector('textarea[name="phrase"]')?.value.trim();
+    const t = today();
+    const cur = coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (txt && txt !== (cur?.text ?? "").trim()) {
+      if (cur) patch("journal", cur.id, { text: txt });
+      else put("journal", { id: uid(), date: t, text: txt, createdAt: Date.now() });
+    }
+    closeSheet();
+    return entrySheet(coll("journal").filter((j) => j.date === t).sort((a, b) => b.createdAt - a.createdAt)[0], t);
+  }
+  if (el.dataset.act2 === "memedel") {
+    if (!confirm("Retirer ce mème ?")) return;
+    remove("photos", el.dataset.id);
+    return memesSheet();
+  }
   if (el.dataset.act2 === "phshare") {
     const p = find("photos", el.dataset.id);
     const u = p && phUrl(p.src);
@@ -5508,12 +5682,17 @@ $app.addEventListener("click", (e) => {
       const entry = coll("journal").filter((j) => j.date === day).sort((a, b) => b.createdAt - a.createdAt)[0];
       const m = Number(id);
       vibrate();
-      if (entry) patch("journal", entry.id, { mood: entry.mood === m ? undefined : m });
-      else put("journal", { id: uid(), date: day, mood: m, text: "", createdAt: Date.now() });
+      const meme = el.dataset.meme || undefined;
+      if (entry) patch("journal", entry.id, entry.mood === m ? { mood: undefined, meme: undefined } : { mood: m, meme });
+      else put("journal", { id: uid(), date: day, mood: m, meme, text: "", createdAt: Date.now() });
       return;
     }
     case "jdate":
       return openJDay(id);
+    case "memes":
+      return memesSheet();
+    case "soir":
+      return soirSheet();
     case "jbweek": {
       const cur = N.jdate || today();
       const next = addDays(cur, Number(id));

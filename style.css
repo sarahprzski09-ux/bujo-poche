@@ -1689,3 +1689,56 @@ html[data-style="chaud"] .hc-title h2 { font-size: 22px; }
 .mn-tile.chip .mn-tx b { font-family: var(--sans); font-size: 14px; font-weight: 600; color: var(--ink); }
 .mn-tile.chip .mn-tx small { display: none; }
 @media (prefers-reduced-motion: reduce) { .mn-tile { transition: none; } }
+/* ---- Mèmes à la place des smileys ---- */
+.hj-moods.memes button.meme { position: relative; padding: 0; overflow: hidden; }
+.hj-moods button.meme img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hj-moods button.meme span { position: absolute; right: 3px; bottom: 2px; font-size: 13px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+.hp-over .hj-moods.memes button { height: 64px; }
+.hj-moods.memes button.meme:not(.on) { filter: saturate(.75) brightness(.92); }
+.hj-moods.memes button.meme.on { transform: scale(1.06); box-shadow: 0 0 0 3px var(--accent); filter: none; }
+.hp-memes { display: block; margin: -4px 0 8px auto; padding: 2px 0; border: 0; background: none; color: rgba(255, 255, 255, .85); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.mm-row { margin: 14px 0 0; }
+.mm-h { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-weight: 700; font-size: 14.5px; }
+.mm-h span { font-size: 20px; }
+.mm-h small { margin-left: auto; color: var(--muted); font-weight: 600; }
+.mm-list { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.mm-th, .mm-add { flex: 0 0 76px; height: 76px; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: color-mix(in srgb, var(--pop1) 60%, var(--surface)); cursor: pointer; }
+.mm-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mm-add { display: grid; place-items: center; border: 1.5px dashed color-mix(in srgb, var(--muted) 55%, transparent); background: none; color: var(--muted); font-size: 24px; }
+/* ---- La page de journal : un tirage photo, la date, l'humeur, le texte ---- */
+.jp-page { margin: 6px 0 14px; }
+.jp-tirage { position: relative; display: block; width: calc(100% - 12px); margin: 10px auto 0; padding: 10px 10px 34px; border: 0; border-radius: 6px; background: #fffdf9; box-shadow: 0 18px 32px -22px rgba(46, 34, 32, .6); transform: rotate(-1.2deg); cursor: pointer; text-align: left; }
+.jp-tirage img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 3px; }
+.jp-tirage .ph-wait { display: block; width: 100%; aspect-ratio: 4 / 3; }
+.jp-tirage i { position: absolute; left: 14px; right: 14px; bottom: 9px; font-family: var(--serif); font-size: 14.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jp-empty { display: grid; justify-items: center; gap: 6px; padding: 38px 10px 40px; color: var(--muted); }
+.jp-empty span { font-size: 30px; }
+.jp-empty b { font-weight: 600; font-size: 14.5px; }
+.jp-date { margin: 22px 4px 8px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: none; }
+.jp-date::first-letter { text-transform: uppercase; }
+.jp-moods { display: flex; gap: 6px; margin: 0 0 12px; }
+.jp-moods button { flex: 1; height: 46px; border: 0; border-radius: 14px; background: var(--surface); font-size: 22px; }
+.jp-moods.memes button { height: 62px; }
+.jp-moods button.on { box-shadow: 0 0 0 2px var(--accent); }
+.jp-text { display: block; width: 100%; min-height: 90px; padding: 16px; border: 0; border-radius: 20px; background: var(--surface); color: var(--ink); font: inherit; font-family: var(--serif); font-size: 18px; line-height: 1.6; text-align: left; cursor: pointer; }
+.jp-text .jd-ph { color: var(--muted); font-style: italic; font-size: 16px; }
+.jp-meta { margin: 8px 6px 0; font-size: 12px; color: var(--muted); }
+.jd-under { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+/* ---- Les autres pages, en pellicule ---- */
+.jp-film-h h2 { margin: 22px 0 10px; font-size: 20px; }
+.jp-film { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: none; }
+.jp-frame { flex: 0 0 66px; display: grid; gap: 5px; justify-items: center; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.jp-frame img, .jp-frame span { width: 66px; height: 66px; border-radius: 12px; object-fit: cover; }
+.jp-frame span { display: grid; place-items: center; background: color-mix(in srgb, var(--mc) 35%, var(--surface)); color: var(--ink); font-family: var(--serif); font-size: 22px; }
+.jp-frame small { font-size: 11.5px; font-weight: 600; }
+.jp-frame.on img, .jp-frame.on span { box-shadow: 0 0 0 3px var(--accent); }
+.jp-frame.on small { color: var(--ink); }
+/* ---- Le soir ---- */
+.soir-pics { display: flex; gap: 8px; }
+.soir-pics img { flex: 1; min-width: 0; height: 120px; object-fit: cover; border-radius: 16px; }
+.soir-pics img:first-child { flex: 1.5; }
+.soir-add { display: grid; place-items: center; height: 96px; border: 1.5px dashed color-mix(in srgb, var(--muted) 55%, transparent); border-radius: 16px; color: var(--muted); font-weight: 600; cursor: pointer; }
+.soir-text { width: 100%; box-sizing: border-box; border: 0; border-radius: 16px; padding: 14px; background: var(--surface); font: inherit; font-family: var(--serif); font-size: 18px; color: var(--ink); resize: none; }
+.jb-pick .cal-btn { width: auto; min-height: 36px; padding: 0 12px; gap: 6px; background: none; color: var(--accent); font-size: 13.5px; font-weight: 700; }
+.jb-pick .cal-btn b, .jb-pick .cal-btn i { display: none; }
+.jb-pick .cal-btn::after { content: "un autre jour"; }
